@@ -228,6 +228,9 @@ val curseforgeToken = token("curseforge.token", "CURSEFORGE_TOKEN")
 val modrinthId = (findProperty("publish.modrinth_id") as String?).orEmpty()
 val curseforgeId = (findProperty("publish.curseforge_id") as String?).orEmpty()
 val publishMcVersions = (property("publish.minecraft_versions") as String).split(",").map { it.trim() }
+// The Fabric 1.20.1 jar also runs on Forge 1.20.1 through Sinytra Connector (with Forgified Fabric API), so it's
+// listed for Forge too, with those as optional dependencies. Its smoke test covers Forge (see connector.forge).
+val alsoForge = loader == "fabric" && minecraft == "1.20.1"
 
 /** The first "## " section of CHANGELOG.md, without its heading. */
 fun latestChangelog(): String {
@@ -243,7 +246,11 @@ apply(plugin = "me.modmuss50.mod-publish-plugin")
 
 configure<me.modmuss50.mpp.ModPublishExtension> {
     file.set(modstitch.finalJarTask.flatMap { it.archiveFile })
-    displayName.set("Friends For Life $releaseVersion ($minecraft ${if (loader == "neoforge") "NeoForge" else "Fabric"})")
+    displayName.set("Friends For Life $releaseVersion ($minecraft ${when {
+        loader == "neoforge" -> "NeoForge"
+        alsoForge -> "Fabric/Forge"
+        else -> "Fabric"
+    }})")
     version.set("$releaseVersion+${project.name}")
     changelog.set(providers.provider { latestChangelog() })
     type.set(
@@ -254,6 +261,7 @@ configure<me.modmuss50.mpp.ModPublishExtension> {
         }
     )
     modLoaders.add(loader)
+    if (alsoForge) modLoaders.add("forge")
     dryRun.set(publishDryRun)
 
     modrinth {
@@ -269,6 +277,7 @@ configure<me.modmuss50.mpp.ModPublishExtension> {
             version.set(property("deps.owo_version") as String)
         }
         if (loader == "fabric") requires("fabric-api")
+        if (alsoForge) optional("connector", "forgified-fabric-api")
     }
 
     curseforge {
@@ -279,6 +288,7 @@ configure<me.modmuss50.mpp.ModPublishExtension> {
         serverRequired.set(true)
         requires("owo-lib")
         if (loader == "fabric") requires("fabric-api")
+        if (alsoForge) optional("sinytra-connector", "forgified-fabric-api")
     }
 }
 

@@ -14,7 +14,6 @@ import net.neoforged.neoforge.common.NeoForge;
 public class NeoforgeEntrypoint {
     public NeoforgeEntrypoint(IEventBus modBus, ModContainer container) {
         PetWatcher.register();
-        Commands.register();
 
         Net.register();
         TaskScheduler.register();

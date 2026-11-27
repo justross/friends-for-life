@@ -13,7 +13,9 @@
     "FollowOwnerGoalMixin",
     "WanderAroundGoalMixin",
     "ServerPlayerEntityMixin",
-    "EntityMixin"
+    "EntityMixin",
+    "AbstractHorseInvoker",
+    "LlamaInvoker"
   ],
   "injectors": {
     "defaultRequire": 1

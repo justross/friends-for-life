@@ -1,6 +1,9 @@
 //? if neoforge {
 /*package net.arcana.friendsforlife.loaders.neoforge;
 
+import net.arcana.friendsforlife.SelfTestHook;
+
+import net.arcana.friendsforlife.Commands;
 import net.arcana.friendsforlife.EventHandler;
 import net.arcana.friendsforlife.Init;
 import net.arcana.friendsforlife.TaskScheduler;
@@ -18,6 +21,7 @@ import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.EntityInteract;
@@ -45,8 +49,14 @@ public class CommonBusHandler {
 
     // Helper to provide server context for classes
     @SubscribeEvent
+    public static void onRegisterCommands(RegisterCommandsEvent event) {
+        Commands.register(event.getDispatcher());
+    }
+
+    @SubscribeEvent
     public static void onServerStarted(ServerStartedEvent event) {
         ServerContext.setServer(event.getServer());
+        SelfTestHook.onServerStarted(event.getServer());
     }
 
     // Remove entities that have been duplicated and marked as such

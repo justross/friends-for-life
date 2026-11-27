@@ -18,16 +18,21 @@ public class TaskScheduler {
     }
 
     public static void tick() {
+        // Take the due tasks out before running them: a task can schedule more tasks (itself, or through events it
+        // triggers, e.g. a summoned pet joining the level), and changing tasks while iterating it would throw.
+        // Tasks scheduled while these run start counting down on the next tick.
+        List<Task> due = new ArrayList<>();
         Iterator<Task> it = TASKS.iterator();
-
         while (it.hasNext()) {
             Task t = it.next();
             t.ticks--;
-
             if (t.ticks <= 0) {
-                t.action.run();
+                due.add(t);
                 it.remove();
             }
+        }
+        for (Task t : due) {
+            t.action.run();
         }
     }
 

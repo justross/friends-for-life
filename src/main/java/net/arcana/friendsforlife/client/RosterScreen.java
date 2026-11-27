@@ -301,11 +301,12 @@ public class RosterScreen extends BaseUIModelScreen<StackLayout> {
         /*var newEntityBox = new RosterEntityComponent(Sizing.fixed(50), (EntityType<Entity>) newPet.type,
                 CompatNbt.saveEntityWithoutId(newPet.getRenderingEntity(Minecraft.getInstance().level)));
         *///?} else {
-        
-        var newEntityBox = Components.entity(Sizing.fixed(50), (EntityType<Entity>) newPet.type,
-                newPet.getRenderingEntity(Minecraft.getInstance().level).saveWithoutId(new CompoundTag()));
-         
+
+        CompoundTag previewData = newPet.getRenderingEntity(Minecraft.getInstance().level).saveWithoutId(new CompoundTag());
+        var newEntityBox = Components.entity(Sizing.fixed(50), (EntityType<Entity>) newPet.type, previewData);
+        RosterPreview.showEquipment(newEntityBox.entity(), previewData);
         //?}
+        RosterPreview.fitInBox(newEntityBox);
         entityBox = newEntityBox;
         entityBoxContainer.child(entityBox);
         newEntityBox.lookAtCursor(true);
@@ -397,7 +398,7 @@ public class RosterScreen extends BaseUIModelScreen<StackLayout> {
                 return false;
             });
             *///?} else {
-            
+
 
             label.mouseDown().subscribe((mouseX, mouseY, button) -> {
                 if (button == 0) {
@@ -408,7 +409,7 @@ public class RosterScreen extends BaseUIModelScreen<StackLayout> {
                 }
                 return false;
             });
-             
+
 
             //?}
 

@@ -48,3 +48,11 @@ stonecutter {
 
 rootProject.name = "FriendsForLife"
 
+
+// IDEA runs root-project tasks by path (":chiseledBuild"), but Stonecutter 0.6 only recognises a chiseled task by its
+// bare name, so it would build the inactive versions without their sources (jars with no classes). Use bare names
+// for the chiseled tasks registered in stonecutter.gradle.kts; keep this pattern in step with them.
+val chiseledRootTasks = Regex("chiseled.+|runForgeConnector|runNeoForgePrism|preparePrismInstances|Run FFL .+")
+gradle.startParameter.setTaskNames(gradle.startParameter.taskNames.map { name ->
+    if (name.startsWith(":") && chiseledRootTasks.matches(name.substring(1))) name.substring(1) else name
+})

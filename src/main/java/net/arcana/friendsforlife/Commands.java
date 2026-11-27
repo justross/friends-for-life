@@ -1,5 +1,6 @@
 package net.arcana.friendsforlife;
 
+import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.arcana.friendsforlife.petdatabase.PetData;
@@ -20,8 +21,13 @@ import java.util.Objects;
 
 public class Commands {
 
-    public static void register() {
-
+    /** The mod's commands; each loader calls this when commands are registered */
+    public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
+        dispatcher.register(
+                // /listpets → lists your own pets
+                net.minecraft.commands.Commands.literal("listpets").executes(Commands::listPetsSelf)
+                        // /listpets <player> → lists another player's pets
+                        .then(net.minecraft.commands.Commands.argument("player", EntityArgument.player()).executes(Commands::listPetsOther)));
     }
 
     // /listpets (no argument)

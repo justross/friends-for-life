@@ -1,6 +1,8 @@
 //? if fabric {
 package net.arcana.friendsforlife.loaders.fabric;
 
+import net.arcana.friendsforlife.SelfTestHook;
+
 import net.arcana.friendsforlife.*;
 import net.arcana.friendsforlife.FriendsForLifeConfig;
 import net.arcana.friendsforlife.components.Components;
@@ -16,7 +18,6 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
-import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.InteractionResult;
@@ -46,7 +47,6 @@ public class FabricEntrypoint implements ModInitializer {
         );
 
         PetWatcher.register();
-        Commands.register();
 
         Net.register();
         TaskScheduler.register();
@@ -72,7 +72,10 @@ public class FabricEntrypoint implements ModInitializer {
         }));
 
         // Helper to provide server context for classes
-        ServerLifecycleEvents.SERVER_STARTED.register(ServerContext::setServer);
+        ServerLifecycleEvents.SERVER_STARTED.register(server -> {
+            ServerContext.setServer(server);
+            SelfTestHook.onServerStarted(server);
+        });
 
         ServerEntityEvents.ENTITY_LOAD.register((entity, level) -> EventHandler.handleEntityLoad(entity, level, false));
 
@@ -85,13 +88,7 @@ public class FabricEntrypoint implements ModInitializer {
             PetWatcher.onServerTick(server);
         });
 
-        CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
-            dispatcher.register(
-                    // /listpets → lists your own pets
-                    net.minecraft.commands.Commands.literal("listpets").executes(Commands::listPetsSelf)
-                            // /listpets <player> → lists another player's pets
-                            .then(net.minecraft.commands.Commands.argument("player", EntityArgument.player()).executes(Commands::listPetsOther)));
-        });
+        CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> Commands.register(dispatcher));
     }
 }
 //?}

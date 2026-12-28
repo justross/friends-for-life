@@ -155,16 +155,20 @@ public class PetData {
             this.mode = FollowMode.COMPANION;
         }
 
+        if (this.entityData != null) {
+            this.entityData.putInt("FriendsForLifeFollowMode", this.mode.id);
+        }
         TrackableModeHelper.setTrackableMode(this.mode, entity);
         return this.mode;
     }
 
     public FollowMode trySetMode(FollowMode mode, MinecraftServer server) {
         var pdh = getEntity(server).join();
-        if (pdh.entity() != null) {
-            mode = trySetMode(mode, pdh.entity());
+        FollowMode result = trySetMode(mode, pdh.entity());
+        if (server != null) {
+            PetTracker.get(server).setDirty();
         }
-        return mode;
+        return result;
     }
 
     public List<FollowMode> getModes() {

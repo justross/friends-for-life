@@ -1,6 +1,7 @@
 package net.arcana.friendsforlife.mixin;
 
 import net.arcana.friendsforlife.accessors.MobEntityAccessor;
+import net.arcana.friendsforlife.accessors.TrackableEntityDecorator;
 import net.arcana.friendsforlife.petdatabase.PetData;
 import net.arcana.friendsforlife.petdatabase.PetTracker;
 import net.minecraft.server.MinecraftServer;
@@ -27,15 +28,23 @@ public abstract class MobEntityMixin implements MobEntityAccessor {
     }
 
     @Inject(method = "canAttackType", at = @At("HEAD"), cancellable = true)
-    private void stopTamedPetsAttacking(EntityType<?> type, CallbackInfoReturnable<Boolean> cir) {
-        MinecraftServer server = ((Mob) (Object) this).level().getServer();
+    private void stopCompanionPetsAttacking(EntityType<?> type, CallbackInfoReturnable<Boolean> cir) {
+        Mob self = (Mob) (Object) this;
+        MinecraftServer server = self.level().getServer();
         if (server == null)
             return;
 
-        PetData trackedPetData = PetTracker.get(server).getByEntityId(((Mob) (Object) this).getUUID());
-        if (trackedPetData != null) {
+        PetData trackedPetData = PetTracker.get(server).getByEntityId(self.getUUID());
+        if (trackedPetData == null)
+            return;
+
+        PetData.FollowMode mode = self instanceof TrackableEntityDecorator pet
+                ? pet.friendsforlife_getMode()
+                : null;
+        if (mode == null)
+            mode = trackedPetData.mode;
+        if (mode == PetData.FollowMode.COMPANION)
             cir.setReturnValue(false);
-        }
     }
 
 }

@@ -10,3 +10,4 @@ The newest `## ` section is used as the release notes when publishing (see PUBLI
 - Pets that already turned into pigs, and pets of unknown types (e.g. from a removed mod), are untracked when the world loads, and their leftover pigs are removed
 - Fixed pets sometimes being duplicated when summoned, e.g. on the first summon after a restart while the pet was in an unloaded chunk, or after another mod moved the pet. Leftover copies are removed when their chunk loads, including duplicates made by earlier versions once the pet has been summoned again
 - Fixed collared pets staying invulnerable after the mod is removed. Pets are only invulnerable while the mod is installed (pets saved by 1.3.x are updated the next time they're saved). If the mod was already removed, use `/kill` or `/data merge entity <pet> {Invulnerable:0b}`
+- Fixed Guardian Mode pets being unable to attack or defend their owner (the Companion Mode attack check was applied to every collared pet)

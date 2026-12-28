@@ -28,7 +28,9 @@ public class CompatComponent {
         *///?} else if >=1.21 {
         /*if (provider == null) {
             MinecraftServer server = ServerContext.getServer();
-            provider = server.registryAccess();
+            provider = server != null
+                    ? server.registryAccess()
+                    : HolderLookup.Provider.create(java.util.stream.Stream.empty());
         }
         return string == null ? null : Component.Serializer.fromJson(string, provider);
         *///?} else {
@@ -45,7 +47,9 @@ public class CompatComponent {
         *///?} else if >=1.21 {
         /*if (provider == null) {
             MinecraftServer server = ServerContext.getServer();
-            provider = server.registryAccess();
+            provider = server != null
+                    ? server.registryAccess()
+                    : HolderLookup.Provider.create(java.util.stream.Stream.empty());
         }
         return Component.Serializer.toJson(component, provider);
         *///?} else {

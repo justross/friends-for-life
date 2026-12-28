@@ -13,3 +13,4 @@ The newest `## ` section is used as the release notes when publishing (see PUBLI
 - Fixed a pet staying downed and immobile after being recalled when its previous copy had been saved downed (for example, after the respawn timer ran while the pet was in an unloaded chunk)
 - Fixed collared pets losing their vanilla wandering behaviour after being summoned, sent home, or having their collar removed. Temporary home wandering now only removes the goal it added itself
 - Fixed changing a pet's mode while its entity is unloaded being ignored; the new mode is now applied the next time the pet loads
+- Fixed a client crash when the pet roster screen read a pet's custom name without an active server registry

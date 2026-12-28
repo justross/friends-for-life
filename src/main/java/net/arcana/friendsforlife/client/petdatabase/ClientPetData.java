@@ -89,7 +89,10 @@ public class ClientPetData {
 
     public String getName() {
         Objects.requireNonNull(entityData);
-        String customName = CompatNbt.getCustomName(entityData);
+        HolderLookup.Provider provider = Minecraft.getInstance().level != null
+                ? Minecraft.getInstance().level.registryAccess()
+                : null;
+        String customName = CompatNbt.getCustomName(entityData, provider);
         if (customName != null) {
             return customName;
         }

@@ -1,5 +1,6 @@
 package net.arcana.friendsforlife.util;
 
+import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -197,6 +198,11 @@ public final class CompatNbt {
      */
     @Nullable
     public static String getCustomName(CompoundTag tag) {
+        return getCustomName(tag, null);
+    }
+
+    @Nullable
+    public static String getCustomName(CompoundTag tag, @Nullable HolderLookup.Provider provider) {
         if (!tag.contains("CustomName")) {
             return null;
         }
@@ -216,7 +222,7 @@ public final class CompatNbt {
                 .map(Component::getString)
                 .orElse(null);
         *///?} else {
-        MutableComponent parsed = CompatComponent.fromJson(tag.getString("CustomName"));
+        MutableComponent parsed = CompatComponent.fromJson(tag.getString("CustomName"), provider);
         return parsed != null ? parsed.getString() : null;
         //?}
     }

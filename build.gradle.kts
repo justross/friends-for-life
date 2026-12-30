@@ -535,13 +535,14 @@ val smokeItems = listOf("collar", "pet_roster", "ocarina") + listOf(
     "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black",
 ).map { "${it}_ocarina" }
 
-// Two pet records written into the world before it starts, to test how loaded copies of a pet are told apart
-// (PetData#generation). Pet P was summoned twice (count 2) and is wolf ...0b; pet Q has a pre-1.4.0 record (count 0)
-// whose entity never loads.
+// Three pet records written into the world before it starts, to test how loaded copies of a pet are told apart
+// (PetData#generation) and GUARDIAN behaviour while the owner is offline. Pet P was summoned twice (count 2) and
+// is wolf ...0b; pet Q has a pre-1.4.0 record (count 0) whose entity never loads; pet R is GUARDIAN.
 fun smokeUuid(n: Int) = UUID(0L, n.toLong())
 fun smokeUuidNbt(n: Int) = "[I;0,0,0,$n]"
 val smokePetP = smokeUuid(1)
 val smokePetQ = smokeUuid(2)
+val smokePetR = smokeUuid(3)
 
 /** Minimal NBT writer, enough for the pet records. */
 class Nbt(val type: Int, val write: (DataOutputStream) -> Unit)
@@ -562,23 +563,42 @@ fun nbtList(vararg items: Nbt) = Nbt(9) { out ->
     out.writeByte(10); out.writeInt(items.size); items.forEach { it.write(out) }
 }
 
-fun smokePetRecord(pet: UUID, entity: UUID, generation: Int) = nbtCompound(
+fun smokePetRecord(pet: UUID, entity: UUID, generation: Int, mode: String = "COMPANION") = nbtCompound(
     "FriendsForLifeEntityUUID" to nbtUuid(pet), "EntityUUID" to nbtUuid(entity), "Generation" to nbtInt(generation),
     "OwnerUuid" to nbtUuid(smokeUuid(99)), "OwnerName" to nbtString("SmokeTest"), "collarItem" to nbtCompound(),
     "x" to nbtInt(0), "y" to nbtInt(-60), "z" to nbtInt(0), "tameDate" to nbtLong(0), "homePos" to nbtLong(0),
     "homeDim" to nbtString(""), "EntityData" to nbtCompound("id" to nbtString("minecraft:wolf")),
-    "FollowMode" to nbtString("COMPANION"),
+    "FollowMode" to nbtString(mode),
 )
+
+fun writeSmokeHomes(worldDir: File) {
+    val file = worldDir.resolve("data/friendsforlife_home_blocks.dat").apply { parentFile.mkdirs() }
+    val home = nbtCompound(
+        "x" to nbtInt(0), "y" to nbtInt(-60), "z" to nbtInt(0),
+        "dimension" to nbtString("minecraft:overworld"),
+    )
+    val root = nbtCompound("data" to nbtCompound(
+        "Homes" to nbtCompound(smokeUuid(99).toString() to home),
+    ))
+    DataOutputStream(GZIPOutputStream(file.outputStream())).use { out ->
+        out.writeByte(10); out.writeUTF(""); root.write(out)
+    }
+}
 
 fun writeSmokePets(worldDir: File) {
     val file = worldDir.resolve("data/friends_for_life_tracked_pets.dat").apply { parentFile.mkdirs() }
     val root = nbtCompound("data" to nbtCompound(
-        "pets" to nbtList(smokePetRecord(smokePetP, smokeUuid(11), 2), smokePetRecord(smokePetQ, smokeUuid(98), 0)),
+        "pets" to nbtList(
+            smokePetRecord(smokePetP, smokeUuid(11), 2),
+            smokePetRecord(smokePetQ, smokeUuid(98), 0),
+            smokePetRecord(smokePetR, smokeUuid(13), 1, "GUARDIAN"),
+        ),
         "recreatedPets" to nbtList(),
     ))
     DataOutputStream(GZIPOutputStream(file.outputStream())).use { out ->
         out.writeByte(10); out.writeUTF(""); root.write(out)
     }
+    writeSmokeHomes(worldDir)
 }
 
 fun smokeWolf(x: Int, entity: Int, pet: UUID, generation: Int?): String {
@@ -600,6 +620,9 @@ val smokeCommands = buildList {
     add(smokeWolf(3, 11, smokePetP, 2)) // the pet: must stay
     add(smokeWolf(4, 12, smokePetP, 2)) // same summon while the pet is loaded: duplicate, removed after 2 ticks
     add(smokeWolf(5, 20, smokePetQ, null)) // unstamped copy (pre-1.4.0) of a pet whose entity isn't loaded: adopted
+    add(smokeWolf(7, 13, smokePetR, 1)) // GUARDIAN pet whose owner is offline: lethal damage must down the pet
+    add("damage ${smokeUuid(13)} 100")
+    add("execute if entity ${smokeUuid(13)} run say FFL-SMOKE offline-owner Guardian pet was not downed")
     add("execute if entity ${smokeUuid(10)} run say FFL-SMOKE old copy survived")
     add("execute unless entity ${smokeUuid(11)} run say FFL-SMOKE current copy removed")
     add("execute if entity ${smokeUuid(12)} run say FFL-SMOKE duplicate survived")

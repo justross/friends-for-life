@@ -55,7 +55,9 @@ public abstract class LivingEntityMixin {
         self.removeAllEffects();
         pet.friendsforlife_setDowned(true);
 
-        ((Player) Objects.requireNonNull(oldTame.getOwner())).displayClientMessage(Component.translatable("message.friendsforlife.pet_retreated", self.getName()), true);
+        if (oldTame.getOwner() instanceof Player owner) {
+            owner.displayClientMessage(Component.translatable("message.friendsforlife.pet_retreated", self.getName()), true);
+        }
 
         // Teleport pet home if downed
         Objects.requireNonNull(self.level().getServer()).execute(() -> {

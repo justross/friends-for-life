@@ -2,15 +2,30 @@ Binary License for Friends For Life
 
 This license applies to the compiled mod JAR file (“Binary”).
 
+"Official download pages" means the mod's own pages on CurseForge and
+Modrinth, published by the copyright holder.
+
 You MAY:
-- Use the Binary for personal gameplay.
+- Use the Binary for personal gameplay and on servers.
+- Include the unmodified Binary in modpacks, public or private, as long as the
+  pack or its launcher downloads it from the official download pages. No need
+  to ask.
 - Include the Binary in private modpacks (non-public).
+- Modify the mod and build modified versions of the Binary for your own use or
+  for a private server.
+- Store the Binary, modified or not, in private repositories or private storage
+  (such as a private GitHub repository, including its private Actions artifacts
+  and releases).
+- Share the Binary, modified or not, privately with the members of your private
+  server or group, for use there.
 
 You may NOT:
-- Redistribute the Binary publicly.
-- Upload the Binary to CurseForge, Modrinth, GitHub, or any hosting service.
-- Distribute modified versions of the Binary.
-- Include the Binary in public modpacks.
+- Redistribute the Binary publicly, or include a copy of it inside a public
+  modpack's files instead of having it downloaded from the official download
+  pages.
+- Upload the Binary to CurseForge, Modrinth, or any other public hosting
+  service, or make it publicly available on GitHub or anywhere else.
+- Publicly distribute modified versions of the Binary.
 - Sell or monetize the Binary in any form.
 
 All rights to distribute the Binary commercially or publicly are retained by

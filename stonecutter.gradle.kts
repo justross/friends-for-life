@@ -21,9 +21,12 @@ stonecutter registerChiseled tasks.register("chiseledSmokeTest", stonecutter.chi
     ofTask("smokeTest")
 }
 
-// Lets only one smoke test server run at a time (they share a port, and memory), even in parallel builds
+// Lets only one smoke test server run at a time, even in parallel builds: each uses 2 GB or more. With enough memory,
+// -Psmoke.parallel=3 runs that many versions at once.
 abstract class OneAtATime : BuildService<BuildServiceParameters.None>
-gradle.sharedServices.registerIfAbsent("friendsforlifeSmokeTest", OneAtATime::class) { maxParallelUsages.set(1) }
+gradle.sharedServices.registerIfAbsent("friendsforlifeSmokeTest", OneAtATime::class) {
+    maxParallelUsages.set((findProperty("smoke.parallel") as String?)?.toInt() ?: 1)
+}
 
 // Runs the 1.20.1 Fabric jar on Forge through Sinytra Connector, in a Prism Launcher instance. See build.gradle.kts.
 stonecutter registerChiseled tasks.register("runForgeConnector", stonecutter.chiseled) {
@@ -54,7 +57,8 @@ stonecutter.versions.map { it.project }.forEach { target ->
         "fabric" -> mapOf("Run FFL Fabric $minecraft" to "fabricPrismLaunch")
         "neoforge" -> mapOf("Run FFL NeoForge $minecraft" to "neoForgePrismLaunch")
         else -> emptyMap()
-    } + if (target == "1.20.1-fabric") mapOf("Run FFL Forge $minecraft Connector" to "forgeConnectorLaunch") else emptyMap()
+    } + if (target == "1.20.1-fabric") mapOf("Run FFL Forge $minecraft Connector" to "forgeConnectorLaunch",
+        "Run FFL Homestead" to "homesteadPrismLaunch") else emptyMap()
     instances.forEach { (name, launchTask) ->
         stonecutter registerChiseled tasks.register(name, stonecutter.chiseled) {
             group = "friendsforlife"
@@ -109,6 +113,11 @@ allprojects {
         // Owo
         maven("https://maven.wispforest.io")
         maven("https://maven.wispforest.io/releases")
+        // owo-lib 0.13 (Minecraft 26.1) depends on kdl4j, which is only on JitPack
+        exclusiveContent {
+            forRepository { maven("https://jitpack.io") }
+            filter { includeGroup("com.github.kdl-org") }
+        }
         maven {
             name = "Terraformers"
             url = uri("https://maven.terraformersmc.com/")

@@ -2,6 +2,9 @@
 /*package net.arcana.friendsforlife.client;
 
 import io.wispforest.owo.ui.component.EntityComponent;
+//? if >=26.1 {
+/^import io.wispforest.owo.ui.core.OwoUIGraphics;
+^///?} else
 import io.wispforest.owo.ui.core.OwoUIDrawContext;
 import io.wispforest.owo.ui.core.Sizing;
 import net.minecraft.nbt.CompoundTag;
@@ -25,6 +28,9 @@ public class RosterEntityComponent extends EntityComponent<Entity> {
     }
 
     @Override
+    //? if >=26.1 {
+    /^public void draw(OwoUIGraphics context, int mouseX, int mouseY, float partialTicks, float delta) {
+    ^///?} else
     public void draw(OwoUIDrawContext context, int mouseX, int mouseY, float partialTicks, float delta) {
         super.draw(context, mouseX, mouseY, 0f, delta);
     }

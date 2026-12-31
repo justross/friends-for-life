@@ -1,5 +1,7 @@
 package net.arcana.friendsforlife.items;
 
+import net.arcana.friendsforlife.pets.PetKinds;
+import net.arcana.friendsforlife.util.CompatComponent;
 import net.arcana.friendsforlife.*;
 import net.arcana.friendsforlife.client.petdatabase.ClientOcarinaRegistry;
 import net.arcana.friendsforlife.client.petdatabase.ClientPetData;
@@ -24,12 +26,14 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.TamableAnimal;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -40,6 +44,7 @@ import net.minecraft.world.level.Level;
 import net.neoforged.api.distmarker.OnlyIn;
 *///?}
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 import java.util.UUID;
@@ -118,9 +123,7 @@ public class OcarinaItem extends Item {
                                         pos.getX(),
                                         pos.getY(),
                                         pos.getZ());
-                                if (tame != null) {
-                                    TameableWanderHelper.stopWandering(tame);
-                                }
+                                PetKinds.onSummoned(tame);
                             }
                         }, 30);
                     }
@@ -131,22 +134,7 @@ public class OcarinaItem extends Item {
                 if (petData != null && player.isShiftKeyDown() && registry.getPetForOcarina(ocarinaUuid) != null &&
                         registry.getPetForOcarina(ocarinaUuid).equals(petData.uuid)) {
 
-                    // Get homeblock from pet data, or fall back to default homeblock
-                    HomeEntry hbh = petData.getHomeBlock();
-                    if (hbh == null) {
-                        hbh = HomeBlock.get(world.getServer()).getHome(world.getServer(), player.getUUID());
-                    }
-                    if (hbh != null) {
-                        var livingEntity = petData.recreateEntity(
-                                world.getServer(),
-                                world.dimension(),
-                                hbh.pos().getX(),
-                                hbh.pos().getY(),
-                                hbh.pos().getZ());
-                        if (livingEntity instanceof TamableAnimal tame) {
-                            TameableWanderHelper.makeTameableWander(tame);
-                        }
-                    }
+                    sendHome(world.getServer(), petData, player.getUUID(), world.dimension());
                 }
                 if (player.isShiftKeyDown()) {
                     world.playSound(
@@ -226,7 +214,7 @@ public class OcarinaItem extends Item {
                     registry.register(ocarinaUuid, petData.uuid, world.getServer());
                     player.getInventory().setChanged();
 
-                    player.displayClientMessage(Component.translatable("message.friendsforlife.ocarina_bound"), true);
+                    CompatComponent.showOverlay(player, Component.translatable("message.friendsforlife.ocarina_bound"));
                     *///?} else {
                     if (!nbt.contains("ocarinaUuid")) {
                         ocarinaUuid = UUID.randomUUID();
@@ -234,7 +222,7 @@ public class OcarinaItem extends Item {
                     }
                     registry.register(ocarinaUuid, petData.uuid, world.getServer());
 
-                    player.displayClientMessage(Component.translatable("message.friendsforlife.ocarina_bound"), true);
+                    CompatComponent.showOverlay(player, Component.translatable("message.friendsforlife.ocarina_bound"));
                     //?}
 
                     return InteractionResult.SUCCESS;
@@ -320,5 +308,24 @@ public class OcarinaItem extends Item {
         //?}
 
         return "";
+    }
+
+    /**
+     * Sends the pet to its home, else its owner's home block, and has it wander there. In the home's dimension: the
+     * player's ({@code fallbackDim}) only if the home's is gone.
+     */
+    @Nullable
+    public static LivingEntity sendHome(MinecraftServer server, PetData petData, UUID ownerUuid, ResourceKey<Level> fallbackDim) {
+        HomeEntry hbh = petData.getHomeBlock();
+        if (hbh == null) {
+            hbh = HomeBlock.get(server).getHome(server, ownerUuid);
+        }
+        if (hbh == null || hbh.pos() == null) {
+            return null;
+        }
+        var homeDim = hbh.dim() != null && server.getLevel(hbh.dim()) != null ? hbh.dim() : fallbackDim;
+        var livingEntity = petData.recreateEntity(server, homeDim, hbh.pos().getX(), hbh.pos().getY(), hbh.pos().getZ());
+        PetKinds.onSentHome(livingEntity);
+        return livingEntity;
     }
 }

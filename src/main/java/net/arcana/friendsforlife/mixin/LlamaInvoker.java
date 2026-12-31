@@ -1,6 +1,10 @@
 package net.arcana.friendsforlife.mixin;
 
+//? if >=26.1 {
+/*import net.minecraft.world.entity.animal.equine.Llama;
+*///?} else {
 import net.minecraft.world.entity.animal.horse.Llama;
+//?}
 import org.spongepowered.asm.mixin.Mixin;
 //? if <1.21 {
 import net.minecraft.world.item.DyeColor;

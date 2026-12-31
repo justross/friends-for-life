@@ -39,6 +39,8 @@ stonecutter {
         mc("1.20.1", loaders = listOf("fabric"))
         mc("1.21.1", loaders = listOf("fabric", "neoforge"))
         mc("1.21.10", loaders = listOf("fabric", "neoforge"))
+        // Built against 26.1.2, listed for all of 26.1.x. No NeoForge: owo-lib has no NeoForge build for 26.1.
+        mc("26.1.2", name = "26.1", loaders = listOf("fabric"))
 
         // This is the default target.
         // https://stonecutter.kikugie.dev/stonecutter/guide/setup#settings-settings-gradle-kts

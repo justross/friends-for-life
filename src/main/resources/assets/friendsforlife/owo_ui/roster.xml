@@ -3,15 +3,37 @@
     <components>
         <stack-layout id="roster-screen">
             <children>
-                <texture texture="friendsforlife:textures/gui/book_spread.png"
-                         texture-width="292" texture-height="180"
-                         region-width="292" region-height="180">
-                </texture>
+                <!-- The book's art: its spread, and the Manage page's decorations at book coordinates -->
+                <stack-layout id="book-art">
+                    <children>
+                        <texture id="book-spread" texture="friendsforlife:textures/gui/book_spread.png"
+                                 texture-width="292" texture-height="180"
+                                 region-width="292" region-height="180">
+                        </texture>
+                        <!-- The Manage page's spread: no paw prints under its text -->
+                        <texture id="book-spread-manage" texture="friendsforlife:textures/gui/book_spread_manage.png"
+                                 texture-width="292" texture-height="180"
+                                 region-width="292" region-height="180">
+                        </texture>
+                        <!-- Manage page decoration, on the player list frame (shown only on the Manage page) -->
+                        <texture id="manage-deco" texture="friendsforlife:textures/gui/book_deco.png"
+                                 texture-width="39" texture-height="15"
+                                 region-width="39" region-height="15">
+                            <positioning type="absolute">88,20</positioning>
+                        </texture>
+                    </children>
+                    <sizing>
+                        <horizontal method="fixed">292</horizontal>
+                        <vertical method="fixed">180</vertical>
+                    </sizing>
+                </stack-layout>
                 <flow-layout direction="horizontal">
                     <children>
                         <!-- Left Page -->
-                        <flow-layout direction="vertical">
+                        <flow-layout direction="vertical" id="left-page">
                             <children>
+                              <flow-layout direction="vertical" id="pet-list-page">
+                               <children>
                                 <!-- Default Home position -->
                                 <flow-layout direction="horizontal">
                                     <children>
@@ -62,12 +84,87 @@
                                         <left>1</left>
                                     </padding>
                                 </scroll>
+                               </children>
+                              </flow-layout>
+
+                              <!-- Manage: who to give the pet to (swapped in for the pet list page) -->
+                              <flow-layout direction="vertical" id="transfer-page">
+                                <children>
+                                  <label id="transfer-title">
+                                    <max-width>100</max-width>
+                                    <shadow>false</shadow>
+                                    <color>#3b2416</color>
+                                    <!-- The bottom of its letters level with the decoration's feet (book y 33; the row under
+                                         them is their shadow) -->
+                                    <margins>
+                                      <top>17</top>
+                                    </margins>
+                                  </label>
+
+                                  <scroll direction="vertical">
+                                    <flow-layout id="player-list" direction="vertical">
+                                      <children>
+                                        <!-- To be populated programmatically -->
+                                      </children>
+                                      <sizing>
+                                        <horizontal method="fill">100</horizontal>
+                                      </sizing>
+                                    </flow-layout>
+                                    <scrollbar>
+                                      <flat>#72331f</flat>
+                                    </scrollbar>
+                                    <!-- 9 shorter, and 9 less padding, for the title's 9 more margin: same place in the frame -->
+                                    <sizing>
+                                      <vertical method="fixed">91</vertical>
+                                    </sizing>
+                                    <allow-overflow>false</allow-overflow>
+                                    <!-- Inside the frame in the book art, like the pet list (top 15 there, after an 8 + 10 row) -->
+                                    <padding>
+                                      <top>5</top>
+                                      <left>1</left>
+                                    </padding>
+                                  </scroll>
+
+                                  <flow-layout direction="horizontal">
+                                    <children>
+                                      <flow-layout direction="horizontal" id="transfer-hold-slot">
+                                        <children/>
+                                      </flow-layout>
+                                    </children>
+                                    <!-- In the list frame's bottom-right corner: as far from its right border (book x 132)
+                                         as from its bottom one, 7px. The page's content ends at x 128, so 3 more. -->
+                                    <sizing>
+                                      <horizontal method="fill">100</horizontal>
+                                    </sizing>
+                                    <horizontal-alignment>right</horizontal-alignment>
+                                    <padding>
+                                      <right>3</right>
+                                    </padding>
+                                    <margins>
+                                      <top>4</top>
+                                    </margins>
+                                  </flow-layout>
+                                </children>
+                              </flow-layout>
+                                <!-- Back (Manage page only, added in code): the arrow button (13x10) at book (20, 5),
+                                     top-aligned with the close button and as far from the book's left edge as the
+                                     close button is from the right. Offset by the page's padding (26 left, 10 top).
+                                     Last, so it is on top of the pages, which start at book x 26, partway across it:
+                                     owo gives hover and clicks to the topmost. -->
+                                <flow-layout direction="horizontal" id="manage-back-slot">
+                                    <children/>
+                                    <positioning type="absolute">-6,-5</positioning>
+                                </flow-layout>
 
                             </children>
 
+                            <!-- The book's full height, and not clipped to the padding: Back sits in the page's
+                                 top-left padding. The lists clip themselves (they're scrolls). -->
                             <sizing>
                                 <horizontal method="fill">50</horizontal>
+                                <vertical method="fixed">180</vertical>
                             </sizing>
+                            <allow-overflow>true</allow-overflow>
 
                             <padding>
                                 <all>10</all>
@@ -79,9 +176,20 @@
                         </flow-layout>
 
                         <!-- Right Page -->
-                        <flow-layout direction="vertical">
+                        <flow-layout direction="vertical" id="right-page">
 
                             <children>
+
+                                <!-- Release (Manage page only, added in code): level with Transfer, and right-aligned
+                                     with the explanation above it (as wide, from x 5 after the page's 10 padding) -->
+                                <flow-layout direction="horizontal" id="release-hold-slot">
+                                    <children/>
+                                    <sizing>
+                                        <horizontal method="fixed">113</horizontal>
+                                    </sizing>
+                                    <horizontal-alignment>right</horizontal-alignment>
+                                    <positioning type="absolute">0,127</positioning>
+                                </flow-layout>
 
                                 <!-- Close Button -->
                                 <button id="close-button">
@@ -211,6 +319,9 @@
                                     </children>
                                 </flow-layout>
 
+                                <!-- Pet info (swapped out for the release section while managing) -->
+                                <flow-layout direction="vertical" id="info-rows">
+                                  <children>
                                 <!-- Current position -->
                                 <flow-layout direction="horizontal">
                                     <children>
@@ -262,6 +373,32 @@
                                     </margins>
                                 </flow-layout>
 
+                                <!-- Manage (a BookButton, added in code while a pet is selected) -->
+                                <flow-layout direction="horizontal" id="manage-slot">
+                                    <children/>
+                                    <margins>
+                                        <top>10</top>
+                                        <left>5</left>
+                                    </margins>
+                                </flow-layout>
+                                  </children>
+                                </flow-layout>
+
+                                <!-- Manage: release the pet -->
+                                <flow-layout direction="vertical" id="release-rows">
+                                  <children>
+                                    <label id="release-explanation">
+                                      <max-width>108</max-width>
+                                      <shadow>false</shadow>
+                                      <color>#6b5440</color>
+                                    </label>
+                                  </children>
+                                  <margins>
+                                    <top>6</top>
+                                    <left>5</left>
+                                  </margins>
+                                </flow-layout>
+
                                 <!-- No pets found text -->
                                 <label id="no-pets-message">
                                     <text>No registered pets. Equip a Collar on a pet to register one.</text>
@@ -274,8 +411,11 @@
                                 </label>
 
                             </children>
+                            <!-- The rest of the book's height (180 - its 4 margin), so Release, at its bottom, is
+                                 inside the page: drawn, and reached by clicks -->
                             <sizing>
                                 <horizontal method="fill">50</horizontal>
+                                <vertical method="fixed">176</vertical>
                             </sizing>
                             <padding>
                                 <left>10</left>

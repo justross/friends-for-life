@@ -9,7 +9,35 @@ import net.minecraft.world.entity.ai.goal.RandomStrollGoal;
 
 import java.util.ArrayList;
 
+/**
+ * A pet sent home wanders around its home instead of following its owner (FollowOwnerGoalMixin, clamped to the home by
+ * WanderAroundGoalMixin), until it's told to sit or is summoned. The flag is saved with the pet; the stroll goal isn't
+ * (goals never are), so {@link #restoreWandering} adds it again when the pet loads.
+ */
 public class TameableWanderHelper {
+
+    /** The stroll goal this class adds, told apart from the mob's own stroll goals (which are RandomStrollGoals too) */
+    private static class HomeStrollGoal extends RandomStrollGoal {
+        HomeStrollGoal(TamableAnimal entity) {
+            super(entity, 1.0, 20);
+        }
+
+        // Inert once the pet stops wandering, e.g. told to sit: the goal isn't removed there, since that
+        // can happen while the goals are being ticked
+        @Override
+        public boolean canUse() {
+            return isWandering() && super.canUse();
+        }
+
+        @Override
+        public boolean canContinueToUse() {
+            return isWandering() && super.canContinueToUse();
+        }
+
+        private boolean isWandering() {
+            return mob instanceof TameableEntityDecorator wanderable && wanderable.friendsforlife_isForceWander();
+        }
+    }
 
     /**
      * Makes a tameable entity wander around temporarily as if untamed.
@@ -21,17 +49,24 @@ public class TameableWanderHelper {
 
         entity.setOrderedToSit(false);
         entity.getNavigation().stop();
+        if (entity instanceof TameableEntityDecorator wanderable) {
+            wanderable.friendsforlife_setForceWander(true);
+        }
+        addStrollGoal(entity);
+    }
 
-        try {
-            MobEntityAccessor accessor = (MobEntityAccessor) entity;
-            // Enable wandering
-            if (accessor instanceof TameableEntityDecorator wanderable) {
-                wanderable.friendsforlife_setForceWander(true);
-            }
-            accessor.friendsforlife_getGoalSelector().addGoal(5, new RandomStrollGoal(entity, 1.0, 20));
+    /** For a pet that loads while sent home: adds the stroll goal again */
+    public static void restoreWandering(TamableAnimal entity) {
+        if (entity.level() != null && !entity.level().isClientSide() // e.g. the roster's preview mobs
+                && entity instanceof TameableEntityDecorator wanderable && wanderable.friendsforlife_isForceWander()) {
+            addStrollGoal(entity);
+        }
+    }
 
-        } catch (Exception e) {
-            e.printStackTrace();
+    private static void addStrollGoal(TamableAnimal entity) {
+        var goals = ((MobEntityAccessor) entity).friendsforlife_getGoalSelector();
+        if (goals.getAvailableGoals().stream().noneMatch(goal -> goal.getGoal() instanceof HomeStrollGoal)) {
+            goals.addGoal(5, new HomeStrollGoal(entity));
         }
     }
 
@@ -39,30 +74,18 @@ public class TameableWanderHelper {
         if (entity instanceof TameableEntityDecorator wanderable) {
             wanderable.friendsforlife_setForceWander(false);
 
-            try {
-                MobEntityAccessor accessor = (MobEntityAccessor) entity;
-
-                var goalsToRemove = new ArrayList<Goal>();
-
-                for (var prioritizedGoal : accessor.friendsforlife_getGoalSelector().getAvailableGoals()) {
-                    Goal goal = prioritizedGoal.getGoal();
-                    if (goal instanceof RandomStrollGoal) {
-                        goalsToRemove.add(goal);
-
-                        if (prioritizedGoal.isRunning()) {
-                            prioritizedGoal.stop();
-                        }
+            var goals = ((MobEntityAccessor) entity).friendsforlife_getGoalSelector();
+            var goalsToRemove = new ArrayList<Goal>();
+            for (var prioritizedGoal : goals.getAvailableGoals()) {
+                // Only ours: the mob's own stroll goal (e.g. a wolf's) stays
+                if (prioritizedGoal.getGoal() instanceof HomeStrollGoal) {
+                    goalsToRemove.add(prioritizedGoal.getGoal());
+                    if (prioritizedGoal.isRunning()) {
+                        prioritizedGoal.stop();
                     }
                 }
-
-                for (var goal : goalsToRemove) {
-                    accessor.friendsforlife_getGoalSelector().removeGoal(goal);
-                }
-
-            } catch (Exception e) {
-                e.printStackTrace();
             }
+            goalsToRemove.forEach(goals::removeGoal);
         }
     }
-
 }

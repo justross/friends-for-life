@@ -20,5 +20,6 @@ public class ClientEventHandler {
         ClientHomeBlock.reset();
         ClientPetList.reset();
         ClientOcarinaRegistry.clear();
+        ClientOnlinePlayers.reset();
     }
 }

@@ -1,6 +1,13 @@
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.ServerSocket
+import java.net.URI
+import java.security.DigestOutputStream
+import java.security.MessageDigest
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Collections
 import java.util.Properties
 import java.util.UUID
@@ -11,12 +18,27 @@ import java.util.zip.GZIPOutputStream
 import java.util.zip.ZipFile
 
 plugins {
+    eclipse // only for VS Code's Java extension: see eclipse { } below
 //    id("fabric-loom") version "1.3.+"
-    id("dev.isxander.modstitch.base") version "0.5.12"
+    id("dev.isxander.modstitch.base") version "0.8.5"
 }
 
-val releaseVersion = "1.4.0"
-val fabricLoader = "0.17.1" // also used by the smoke test server
+// VS Code's Java extension can't run owo-lib's annotation processor in this multi-version build, so it's shown a copy of
+// the FriendsForLifeConfig that the last Gradle build generated (owo-lib writes it outside its package's folder, which
+// the extension doesn't accept). Doesn't affect the jars.
+eclipse.classpath.file.whenMerged {
+    val generated = file("build/generated/sources/annotationProcessor/java/main/FriendsForLifeConfig.java")
+    if (stonecutter.current.isActive && generated.isFile) { // the other versions have no sources in the editor
+        val folder = "build/generated/vscode"
+        generated.copyTo(file("$folder/net/arcana/friendsforlife/${generated.name}"), overwrite = true)
+        (this as org.gradle.plugins.ide.eclipse.model.Classpath).entries
+            .add(org.gradle.plugins.ide.eclipse.model.SourceFolder(folder, "bin/main"))
+    }
+}
+
+val releaseVersion = "1.4.1"
+// Fabric Loader, also used by the smoke test server. Targets that need a newer one set deps.fabric_loader.
+val fabricLoader = (findProperty("deps.fabric_loader") as String?) ?: "0.17.1"
 
 fun prop(name: String, consumer: (prop: String) -> Unit) {
     (findProperty(name) as? String?)
@@ -24,16 +46,19 @@ fun prop(name: String, consumer: (prop: String) -> Unit) {
 }
 
 val minecraft = property("deps.minecraft") as String;
+/** Whether this target's Minecraft is [version] or newer, e.g. mcAtLeast("1.21.5") (Stonecutter's version ordering) */
+fun mcAtLeast(version: String) = stonecutter.eval(minecraft, ">=$version")
 
 modstitch {
     minecraftVersion = minecraft
 
     // Alternatively use stonecutter.eval if you have a lot of versions to target.
     // https://stonecutter.kikugie.dev/stonecutter/guide/setup#checking-versions
-    javaTarget = when (minecraft) {
+    javaVersion = when (minecraft) {
         "1.20.1" -> 17
         "1.21.1" -> 21
         "1.21.10" -> 21
+        "26.1.2" -> 25
         else -> throw IllegalArgumentException("Please store the java version for ${property("deps.minecraft")} in build.gradle.kts!")
     }
 
@@ -53,7 +78,7 @@ modstitch {
         modAuthor = "conbo, jjorge"
         modDescription = "Take your pets on your next adventure with this QoL mod!"
 
-        fun <K, V> MapProperty<K, V>.populate(block: MapProperty<K, V>.() -> Unit) {
+        fun <K : Any, V : Any> MapProperty<K, V>.populate(block: MapProperty<K, V>.() -> Unit) {
             block()
         }
 
@@ -66,6 +91,7 @@ modstitch {
                     "1.20.1" -> 15
                     "1.21.1" -> 34
                     "1.21.10" -> 46
+                    "26.1.2" -> 84
                     else -> throw IllegalArgumentException("Please store the resource pack version for ${property("deps.minecraft")} in build.gradle.kts! https://minecraft.wiki/w/Pack_format")
                 }.toString()
             )
@@ -100,19 +126,17 @@ modstitch {
 
     // ModDevGradle (NeoForge, Forge, Forgelike)
     moddevgradle {
-        enable {
-            prop("deps.forge") { forgeVersion = it }
-            prop("deps.neoform") { neoFormVersion = it }
-            prop("deps.neoforge") { neoForgeVersion = it }
-            prop("deps.mcp") { mcpVersion = it }
-        }
+        prop("deps.forge") { forgeVersion = it }
+        prop("deps.neoform") { neoFormVersion = it }
+        prop("deps.neoforge") { neoForgeVersion = it }
+        prop("deps.mcp") { mcpVersion = it }
 
         // Configures client and server runs for MDG, it is not done by default
         defaultRuns()
 
         // This block configures the `neoforge` extension that MDG exposes by default,
         // you can configure MDG like normal from here
-        configureNeoforge {
+        configureNeoForge {
             runs.all {
                 disableIdeRun()
             }
@@ -125,6 +149,8 @@ modstitch {
         addMixinsToModManifest = true
 
         configs.register("friendsforlife")
+        // Happy ghasts are in the game from 1.21.6; before, other mods' mobs have mixins of their own
+        configs.register(if (mcAtLeast("1.21.6")) "friendsforlife-happyghast" else "friendsforlife-compat")
 
         // Most of the time you won't ever need loader specific mixins.
         // If you do, simply make the mixin file and add it like so for the respective loader:
@@ -144,6 +170,18 @@ stonecutter {
         "forge" to constraint.equals("forge"),
         "vanilla" to constraint.equals("vanilla")
     )
+
+    // Pure renames in Minecraft 26.1, applied when switching versions instead of a //? if around every use.
+    // These have no identifier, so they apply to every file (one with an identifier only applies where a file names it).
+    // ResourceLocation is now Identifier. A regex, for whole words only, so CompatResourceLocation is left alone.
+    // (Stonecutter allows only one regex replacement without an identifier.)
+    regexReplacement {
+        direction = eval(current.version, ">=26.1")
+        sourcePattern = "\\bResourceLocation\\b"
+        targetValue = "Identifier"
+        targetPattern = "\\bIdentifier\\b"
+        sourceValue = "ResourceLocation"
+    }
 }
 
 // All dependencies should be specified through modstitch's proxy configuration.
@@ -185,14 +223,6 @@ prop("deps.endec_versions") { spec ->
     }
 }
 
-// ModDevGradle 2.0.74 (pinned by Modstitch 0.5.12) ships NeoFormRuntime 1.0.13, which can't build
-// NeoForge 1.21.10's Minecraft artifacts. Targets that need a newer one set deps.neoform_runtime.
-findProperty("deps.neoform_runtime")?.let { nfrtVersion ->
-    plugins.withId("net.neoforged.moddev") {
-        extensions.getByType<net.neoforged.nfrtgradle.NeoFormRuntimeExtension>().version.set(nfrtVersion.toString())
-    }
-}
-
 // Jars are named friendsforlife-<version>+<target>.jar, e.g. friendsforlife-1.4.0+1.21.10-neoforge.jar
 // (AbstractArchiveTask, not Jar: Loom's remapJar extends org.gradle.jvm.tasks.Jar, which withType<Jar> misses)
 tasks.withType<AbstractArchiveTask>().configureEach {
@@ -225,6 +255,7 @@ fun token(key: String, envVar: String): String =
     secrets.getProperty(key)?.trim().takeUnless { it.isNullOrEmpty() } ?: System.getenv(envVar).orEmpty().trim()
 val modrinthToken = token("modrinth.token", "MODRINTH_TOKEN")
 val curseforgeToken = token("curseforge.token", "CURSEFORGE_TOKEN")
+val curseforgeApiKey = token("curseforge.api_key", "CURSEFORGE_API_KEY") // only for downloading Homestead; not the upload token
 val modrinthId = (findProperty("publish.modrinth_id") as String?).orEmpty()
 val curseforgeId = (findProperty("publish.curseforge_id") as String?).orEmpty()
 val publishMcVersions = (property("publish.minecraft_versions") as String).split(",").map { it.trim() }
@@ -356,8 +387,9 @@ val selftestDevJar = tasks.register<Jar>("selftestDevJar") {
         "neoforge" -> exclude("fabric.mod.json", "META-INF/mods.toml")
     }
 }
-// Fabric jars are remapped to intermediary names like the release jar; NeoForge runs Mojang names as built
-val selftestJar: TaskProvider<out AbstractArchiveTask> = if (loader == "fabric") {
+// Fabric jars are remapped to intermediary names like the release jar; NeoForge, and Fabric from 26.1 (unobfuscated:
+// no intermediary names), run Mojang names as built
+val selftestJar: TaskProvider<out AbstractArchiveTask> = if (loader == "fabric" && !mcAtLeast("26.1")) {
     tasks.register<net.fabricmc.loom.task.RemapJarTask>("selftestJar") {
         group = "verification"
         inputFile.set(selftestDevJar.flatMap { it.archiveFile })
@@ -383,7 +415,20 @@ class SmokeServer(
     val install: (java: String) -> Unit,
     val command: (java: String) -> List<String>,
     val mods: () -> Collection<File>,
-)
+    /** Gameplay checks that must have run and passed, for ones that are skipped without a mod this server has */
+    val expectedChecks: List<String> = emptyList(),
+) {
+    fun with(name: String, extraMods: () -> Collection<File>, expectedChecks: List<String>) =
+        SmokeServer("$label with $name", dir, install, command, { mods() + extraMods() }, expectedChecks)
+}
+
+/** A property's comma-separated mods, resolved without their dependencies */
+fun smokeExtraMods(propertyName: String): Configuration? = (findProperty(propertyName) as String?)?.let { mods ->
+    configurations.create(propertyName.split('.', '_').joinToString("") { it.replaceFirstChar(Char::uppercase) }.replaceFirstChar(Char::lowercase)) {
+        isTransitive = false
+        isCanBeConsumed = false
+    }.also { configuration -> mods.split(",").forEach { dependencies.add(configuration.name, it.trim()) } }
+}
 
 val smokeRoot = rootProject.file(".gradle/smoke-test/servers")
 val argsFile = if (System.getProperty("os.name").startsWith("Windows")) "win_args.txt" else "unix_args.txt"
@@ -451,6 +496,30 @@ val smokeServers = buildList {
             "https://maven.minecraftforge.net/net/minecraftforge/forge/$version/forge-$version-installer.jar",
             "libraries/net/minecraftforge/forge/$version") { connectorMods.files })
     }
+    // Each server again with Vanilla Backport, which adds the happy ghast and nautilus to the versions before them
+    toList().forEach { server ->
+        val mods = smokeExtraMods(if ("Connector" in server.label) "smoke.vanilla_backport_forge" else "smoke.vanilla_backport")
+        if (mods != null) add(server.with("Vanilla Backport", { mods.files },
+            listOf("happy_ghast", "collar_and_summon_backported_nautilus")))
+    }
+    // The mobs that add-on mods make tamable (AddonPetKind). Tameable Ribbits is only in the Homestead pack, so it's
+    // tested if "Run FFL Homestead" has downloaded that
+    smokeExtraMods("smoke.addon_pets")?.let { mods ->
+        val ribbitsJar = Regex("overrides/mods/tameableribbits-[^/]*\\.jar")
+        val pack = rootProject.file(".gradle/modpacks").listFiles().orEmpty().filter { it.extension == "mrpack" || it.extension == "zip" }
+            .sortedByDescending { it.lastModified() }
+            .firstOrNull { file -> ZipFile(file).use { zip -> zip.entries().asSequence().any { ribbitsJar.matches(it.name) } } }
+        val ribbits = pack?.let {
+            zipTree(it).matching { include("overrides/mods/tameableribbits-*.jar") }
+        }
+        add(first().with("add-on pets", { mods.files + ribbits?.files.orEmpty() },
+            listOf("addon_pet_mossbloom", "addon_pet_minisheep", "hamster_items") + if (pack != null) listOf("addon_pet_ribbit") else emptyList()))
+    }
+    // Horse carts, which are entities tied to a horse that gets summoned (issue #2)
+    smokeExtraMods("smoke.horse_carts")?.let { mods ->
+        add(first().with("horse carts", { mods.files }, listOf("horse_cart", "horse_cart_left_in_unloaded_chunk_same_dimension",
+            "horse_cart_left_in_unloaded_chunk_other_dimension")))
+    }
 }
 
 val smokeItems = listOf("collar", "pet_roster", "ocarina") + listOf(
@@ -486,18 +555,25 @@ fun nbtList(vararg items: Nbt) = Nbt(9) { out ->
     out.writeByte(10); out.writeInt(items.size); items.forEach { it.write(out) }
 }
 
-fun smokePetRecord(pet: UUID, entity: UUID, generation: Int) = nbtCompound(
+fun smokePetRecord(pet: UUID, entity: UUID, generation: Int,
+                   entityData: Nbt = nbtCompound("id" to nbtString("minecraft:wolf"))) = nbtCompound(
     "FriendsForLifeEntityUUID" to nbtUuid(pet), "EntityUUID" to nbtUuid(entity), "Generation" to nbtInt(generation),
     "OwnerUuid" to nbtUuid(smokeUuid(99)), "OwnerName" to nbtString("SmokeTest"), "collarItem" to nbtCompound(),
     "x" to nbtInt(0), "y" to nbtInt(-60), "z" to nbtInt(0), "tameDate" to nbtLong(0), "homePos" to nbtLong(0),
-    "homeDim" to nbtString(""), "EntityData" to nbtCompound("id" to nbtString("minecraft:wolf")),
+    "homeDim" to nbtString(""), "EntityData" to entityData,
     "FollowMode" to nbtString("COMPANION"),
 )
 
 fun writeSmokePets(worldDir: File) {
     val file = worldDir.resolve("data/friends_for_life_tracked_pets.dat").apply { parentFile.mkdirs() }
     val root = nbtCompound("data" to nbtCompound(
-        "pets" to nbtList(smokePetRecord(smokePetP, smokeUuid(11), 2), smokePetRecord(smokePetQ, smokeUuid(98), 0)),
+        "pets" to nbtList(
+            smokePetRecord(smokePetP, smokeUuid(11), 2), smokePetRecord(smokePetQ, smokeUuid(98), 0),
+            // Broken pets the gameplay checks expect to be untracked when the world loads: one that 1.3.x turned into
+            // a pig (no type and no position), and one of a type from a removed mod. The first one's pig is entity 40.
+            smokePetRecord(smokeUuid(3), smokeUuid(40), 0, nbtCompound("Health" to nbtInt(10))),
+            smokePetRecord(smokeUuid(4), smokeUuid(41), 0, nbtCompound("id" to nbtString("removedmod:dragon"))),
+        ),
         "recreatedPets" to nbtList(),
     ))
     DataOutputStream(GZIPOutputStream(file.outputStream())).use { out ->
@@ -552,12 +628,13 @@ fun runSmokeServer(server: SmokeServer, java: String, jar: File, log: File): Lis
     server.install(java)
     listOf("world", "logs", "crash-reports", "mods").forEach { server.dir.resolve(it).deleteRecursively() }
     writeSmokePets(server.dir.resolve("world"))
+    writeSelftestDatapack(server.dir.resolve("world/datapacks/ffl_selftest"))
     val modsDir = server.dir.resolve("mods").apply { mkdirs() }
     (server.mods() + jar).forEach { it.copyTo(modsDir.resolve(it.name)) }
     server.dir.resolve("eula.txt").writeText("eula=true\n")
     server.dir.resolve("server.properties").writeText(
         listOf(
-            "online-mode=false", "server-port=25599", "level-type=minecraft\\:flat", "generate-structures=false",
+            "online-mode=false", "server-port=${ServerSocket(0).use { it.localPort }}", "level-type=minecraft\\:flat", "generate-structures=false",
             "spawn-protection=0", "view-distance=4", "simulation-distance=4", "max-tick-time=-1", "sync-chunk-writes=false",
             "pause-when-empty-seconds=0", // 1.21.2+ stops ticking without players; the gameplay checks' fake player doesn't count
         ).joinToString("\n", postfix = "\n")
@@ -604,9 +681,12 @@ fun runSmokeServer(server: SmokeServer, java: String, jar: File, log: File): Lis
     if (started.get()) {
         if (!selftestsDone.get()) problems += "the gameplay checks didn't finish"
         problems += lines.filter { "FFL-SELFTEST FAIL" in it }.map { it.substringAfter("FFL-SELFTEST ") }
+        problems += server.expectedChecks.filter { check -> lines.none { it.endsWith("FFL-SELFTEST PASS $check") } }
+            .map { "the gameplay check $it didn't pass or didn't run" }
         lines.filter { "FFL-SELFTEST WARN" in it || "FFL-SELFTEST INFO" in it || "FFL-SELFTEST DONE" in it }
             .forEach { logger.lifecycle("    ${server.label}: ${it.substringAfter("FFL-SELFTEST ")}") }
-        val placed = lines.count { "Replaced a slot" in it }
+        // The chest's slots ("Replaced a slot at x, y, z"), not entities' ("... on <entity>") from the gameplay checks
+        val placed = lines.count { "Replaced a slot" in it && "Replaced a slot on" !in it }
         if (placed != smokeItems.size) problems += "only $placed of ${smokeItems.size} mod items could be placed"
         if (lines.none { "Removing an old copy of pet $smokePetP" in it }) problems += "an old copy of a pet wasn't removed"
         if (lines.none { "Removing a duplicate of pet $smokePetP" in it }) problems += "a duplicate of a pet wasn't removed"
@@ -623,7 +703,7 @@ fun runSmokeServer(server: SmokeServer, java: String, jar: File, log: File): Lis
     return problems
 }
 
-val smokeJava = javaToolchains.launcherFor { languageVersion.set(modstitch.javaTarget.map { JavaLanguageVersion.of(it) }) }
+val smokeJava = javaToolchains.launcherFor { languageVersion.set(modstitch.javaVersion.map { JavaLanguageVersion.of(it) }) }
 val smokeJar = selftestJar.flatMap { it.archiveFile }
 
 tasks.register("smokeTest") {
@@ -663,7 +743,7 @@ tasks.register("smokeTest") {
 // "FFL <loader> <Minecraft version>", get the dependencies from Modrinth by the version numbers the Modrinth listing
 // requires, and run on Java 17 (1.20.1) or 21 (1.21.1+), found in /usr/lib/jvm, /usr/java, ~/.jdks or Prism's java folder.
 // Debugger ports, so all can run at once: Forge 1.20.1 5005, NeoForge 1.21.1 5006, NeoForge 1.21.10 5007,
-// Fabric 1.20.1 5008, Fabric 1.21.1 5009, Fabric 1.21.10 5010.
+// Fabric 1.20.1 5008, Fabric 1.21.1 5009, Fabric 1.21.10 5010, Fabric 26.1 5011, Homestead 5012.
 // Optional overrides (e.g. in ~/.gradle/gradle.properties): prism.command (launcher command), prism.data (Prism data
 // folder), prism.java_17 / prism.java_21 (path to a java executable), prism.debug_port_<task prefix> (per target).
 // ---------------------------------------------------------------------------------------------
@@ -758,9 +838,27 @@ fun recipeIngredients(): Map<String, Int> {
 }
 
 /** The datapack that gives the test kit. Function folders are "functions" up to 1.20.x and "function" from 1.21. */
+fun dataPackFormat() = when (minecraft) { "1.20.1" -> 15; "1.21.1" -> 48; "1.21.10" -> 88; "26.1.2" -> 101
+    else -> throw GradleException("Store the data pack format for $minecraft in dataPackFormat") }
+
+/**
+ * The smoke test world's data pack for the gameplay checks: parrots are uncollarable, so the check for the
+ * friendsforlife:uncollarable tag has a tamable vanilla mob in it (the mod's own entries are other mods' mobs).
+ */
+fun writeSelftestDatapack(dir: File) {
+    dir.deleteRecursively()
+    val format = dataPackFormat()
+    dir.resolve("pack.mcmeta").apply { parentFile.mkdirs() }.writeText(
+        """{ "pack": { "description": "Friends For Life gameplay checks", "pack_format": $format, "min_format": $format, "max_format": $format } }""" + "\n"
+    )
+    val entityTypes = if (minecraft == "1.20.1") "entity_types" else "entity_type"
+    dir.resolve("data/friendsforlife/tags/$entityTypes/uncollarable.json").apply { parentFile.mkdirs() }
+        .writeText("""{ "replace": false, "values": ["minecraft:parrot"] }""" + "\n")
+}
+
 fun writeTestKitDatapack(dir: File) {
     dir.deleteRecursively()
-    val format = when (minecraft) { "1.20.1" -> 15; "1.21.1" -> 48; else -> 88 } // 1.21.10
+    val format = dataPackFormat()
     val functions = if (minecraft == "1.20.1") "functions" else "function"
     dir.resolve("pack.mcmeta").apply { parentFile.mkdirs() }.writeText(
         """{ "pack": { "description": "Friends For Life test kit", "pack_format": $format, "min_format": $format, "max_format": $format } }""" + "\n"
@@ -783,6 +881,15 @@ fun writeTestKitDatapack(dir: File) {
         add("setblock ~-2 ~ ~1 minecraft:chest")
         colored.forEachIndexed { slot, item -> add("item replace block ~-2 ~ ~1 container.$slot with friendsforlife:$item") }
         repeat(3) { add("summon minecraft:wolf ~${2 + it} ~ ~2") }
+        if (mcAtLeast("26.1")) {
+            // A nautilus to tame (with a pufferfish), collar and ride, in a pool dug into the ground 4 blocks west.
+            // It needs water: it runs out of air on land.
+            val extras = listOf("minecraft:pufferfish 8", "minecraft:saddle 1", "minecraft:iron_nautilus_armor 1")
+            if (colored.size + extras.size > 27) throw GradleException("The nautilus items don't fit in the chest")
+            extras.forEachIndexed { i, item -> add("item replace block ~-2 ~ ~1 container.${colored.size + i} with $item") }
+            add("fill ~-9 ~-3 ~-2 ~-4 ~-1 ~2 minecraft:water")
+            add("summon minecraft:nautilus ~-6 ~-2 ~")
+        }
         // A lit nether portal 6 blocks east, linking to the Nether room with the Nether pet (see netherRoomCommands)
         add("fill ~6 ~-1 ~-1 ~6 ~3 ~2 minecraft:obsidian")
         add("fill ~6 ~ ~ ~6 ~2 ~1 minecraft:nether_portal[axis=z]")
@@ -805,15 +912,27 @@ fun prismPlayer(prismData: File): Pair<UUID, String>? {
  * (netherRoomCommands). Tamable pets sit; horses can't, and need Tame as well as an owner.
  */
 class FarPet(val type: String, val name: String, val x: Int, val sits: Boolean, val y: Int = -60, val z: Int = 5000,
-             val dimension: String = "minecraft:overworld", val saddled: Boolean = false, val armored: Boolean = false) {
+             val dimension: String = "minecraft:overworld", val saddled: Boolean = false,
+             /** The body armor item it wears, if any */ val armor: String? = null,
+             /** In a sealed tank of water (for pets that run out of air on land) */ val inWater: Boolean = false) {
     val pet: UUID = UUID.randomUUID()
     val entity: UUID = UUID.randomUUID()
 }
-fun farPets() = listOf(
-    FarPet("wolf", "Far Wolf", 5000, true, armored = minecraft != "1.20.1"), // wolf armor is from 1.20.5 FarPet("cat", "Far Cat", 5002, true),
+fun farPets() = listOfNotNull(
+    FarPet("wolf", "Far Wolf", 5000, true, armor = "minecraft:wolf_armor".takeIf { minecraft != "1.20.1" }), // wolf armor is from 1.20.5
+    FarPet("cat", "Far Cat", 5002, true),
     FarPet("parrot", "Far Parrot", 5004, true), FarPet("horse", "Far Horse", 5006, false, saddled = true),
+    // The nautilus is from 26.1 (1.21.11). It's tamable but can't sit; in its tank behind the others, one level down.
+    FarPet("nautilus", "Far Nautilus", 5003, false, y = -61, z = 5004, saddled = true, armor = "minecraft:iron_nautilus_armor", inWater = true)
+        .takeIf { mcAtLeast("26.1") },
     FarPet("wolf", "Nether Wolf", 0, true, y = 64, z = 0, dimension = "minecraft:the_nether"),
 )
+
+/** A sealed glass tank of water around a pet that needs it (see FarPet.inWater) */
+fun waterTankCommands(p: FarPet) = listOf(
+    "fill ${p.x - 2} ${p.y - 2} ${p.z - 2} ${p.x + 2} ${p.y + 3} ${p.z + 2} minecraft:glass hollow",
+    "fill ${p.x - 1} ${p.y - 1} ${p.z - 1} ${p.x + 1} ${p.y + 2} ${p.z + 1} minecraft:water",
+).map { "execute in ${p.dimension} run $it" }
 
 /**
  * A glass room in the Nether around 0, 64, 0 (keeps lava out; peaceful removes the mobs) with a lit portal at x=5.
@@ -830,41 +949,43 @@ val netherRoomCommands = listOf(
 fun farPetTags(p: FarPet, owner: UUID): List<Pair<String, Nbt>> = listOf(
     "Owner" to nbtUuid(owner), "FriendsForLifeEntityUUID" to nbtUuid(p.pet),
     // a text component from 1.21.5, a JSON string before
-    "CustomName" to nbtString(if (minecraft == "1.21.10") p.name else "\"${p.name}\""),
+    "CustomName" to nbtString(if (mcAtLeast("1.21.5")) p.name else "\"${p.name}\""),
 ) + (if (p.sits) listOf("Sitting" to nbtByte(1)) else listOf("Tame" to nbtByte(1))) +
-    (if (!p.saddled) emptyList() else when (minecraft) {
-        "1.20.1" -> listOf("SaddleItem" to nbtCompound("id" to nbtString("minecraft:saddle"), "Count" to nbtByte(1)))
-        "1.21.1" -> listOf("SaddleItem" to nbtCompound("id" to nbtString("minecraft:saddle"), "count" to nbtInt(1)))
-        // an equipment slot from 1.21.5
-        else -> listOf("equipment" to nbtCompound("saddle" to nbtCompound("id" to nbtString("minecraft:saddle"), "count" to nbtInt(1))))
-    }) +
-    (if (!p.armored) emptyList() else when (minecraft) {
-        "1.21.1" -> listOf("body_armor_item" to nbtCompound("id" to nbtString("minecraft:wolf_armor"), "count" to nbtInt(1)))
-        else -> listOf("equipment" to nbtCompound("body" to nbtCompound("id" to nbtString("minecraft:wolf_armor"), "count" to nbtInt(1))))
-    })
+    when (minecraft) {
+        "1.20.1" -> listOfNotNull(
+            ("SaddleItem" to nbtCompound("id" to nbtString("minecraft:saddle"), "Count" to nbtByte(1))).takeIf { p.saddled })
+        "1.21.1" -> listOfNotNull(
+            ("SaddleItem" to nbtCompound("id" to nbtString("minecraft:saddle"), "count" to nbtInt(1))).takeIf { p.saddled },
+            p.armor?.let { "body_armor_item" to nbtCompound("id" to nbtString(it), "count" to nbtInt(1)) })
+        // Equipment slots from 1.21.5, all in one compound (a pet can wear a saddle and armor, e.g. the nautilus)
+        else -> listOfNotNull(
+            ("saddle" to nbtCompound("id" to nbtString("minecraft:saddle"), "count" to nbtInt(1))).takeIf { p.saddled },
+            p.armor?.let { "body" to nbtCompound("id" to nbtString(it), "count" to nbtInt(1)) },
+        ).takeIf { it.isNotEmpty() }?.let { listOf("equipment" to nbtCompound(*it.toTypedArray())) }.orEmpty()
+    }
 
 /** Where a saddled pet's saddle is, for /data get (see farPetTags) */
 val saddlePath = when (minecraft) { "1.20.1", "1.21.1" -> "SaddleItem.id"; else -> "equipment.saddle.id" }
-/** Where an armored pet's wolf armor is, for /data get */
+/** Where an armored pet's body armor is, for /data get */
 val bodyArmorPath = if (minecraft == "1.21.1") "body_armor_item.id" else "equipment.body.id"
 
 fun snbtUuid(u: UUID) = listOf(u.mostSignificantBits ushr 32, u.mostSignificantBits, u.leastSignificantBits ushr 32, u.leastSignificantBits)
     .joinToString(",", "[I;", "]") { it.toInt().toString() }
 
 fun farPetSummon(p: FarPet, owner: UUID): String {
-    val name = if (minecraft == "1.21.10") "\"${p.name}\"" else "'\"${p.name}\"'"
+    val name = if (mcAtLeast("1.21.5")) "\"${p.name}\"" else "'\"${p.name}\"'"
     val flag = if (p.sits) "Sitting:1b" else "Tame:1b"
-    val saddle = if (!p.saddled) "" else when (minecraft) {
-        "1.20.1" -> ",SaddleItem:{id:\"minecraft:saddle\",Count:1b}"
-        "1.21.1" -> ",SaddleItem:{id:\"minecraft:saddle\",count:1}"
-        else -> ",equipment:{saddle:{id:\"minecraft:saddle\",count:1}}"
-    }
-    val armor = if (!p.armored) "" else when (minecraft) {
-        "1.21.1" -> ",body_armor_item:{id:\"minecraft:wolf_armor\",count:1}"
-        else -> ",equipment:{body:{id:\"minecraft:wolf_armor\",count:1}}"
-    }
+    val saddleItem = "{id:\"minecraft:saddle\",${if (minecraft == "1.20.1") "Count:1b" else "count:1"}}"
+    val armorItem = "{id:\"${p.armor}\",count:1}"
+    val equipment = when (minecraft) {
+        "1.20.1", "1.21.1" -> listOfNotNull(
+            "SaddleItem:$saddleItem".takeIf { p.saddled }, p.armor?.let { "body_armor_item:$armorItem" })
+        // all in one compound: a second equipment key would replace the first (the nautilus wears both)
+        else -> listOfNotNull("saddle:$saddleItem".takeIf { p.saddled }, p.armor?.let { "body:$armorItem" })
+            .takeIf { it.isNotEmpty() }?.let { listOf(it.joinToString(",", "equipment:{", "}")) }.orEmpty()
+    }.joinToString("") { ",$it" }
     return "execute in ${p.dimension} run summon minecraft:${p.type} ${p.x} ${p.y} ${p.z} {UUID:${snbtUuid(p.entity)},Owner:${snbtUuid(owner)}," +
-        "FriendsForLifeEntityUUID:${snbtUuid(p.pet)},$flag,CustomName:$name$saddle$armor}"
+        "FriendsForLifeEntityUUID:${snbtUuid(p.pet)},$flag,CustomName:$name$equipment}"
 }
 
 /** The pet's record. Its entity snapshot is the pet as summoned, so summoning works before its chunk ever loads in game. */
@@ -883,14 +1004,18 @@ fun farPetRecord(p: FarPet, owner: Pair<UUID, String>): Nbt {
     )
 }
 
-/** Generates the test world with a smoke-test server and returns its folder (inside the server's folder). */
-fun generateTestWorld(server: SmokeServer, java: String, jar: File, log: File, owner: Pair<UUID, String>?): File {
+/**
+ * Generates the test world with a smoke-test server and returns its folder (inside the server's folder). extraPets are
+ * more forever pets (with records, like the far ones); setup runs before the pets are summoned, cleanup after.
+ */
+fun generateTestWorld(server: SmokeServer, java: String, jar: File, log: File, owner: Pair<UUID, String>?,
+                      extraPets: List<FarPet> = emptyList(), setup: List<String> = emptyList(), cleanup: List<String> = emptyList()): File {
     server.dir.mkdirs()
     server.install(java)
     val world = server.dir.resolve("prism-world")
     listOf("prism-world", "logs", "crash-reports", "mods").forEach { server.dir.resolve(it).deleteRecursively() }
     writeTestKitDatapack(world.resolve("datapacks/ffl_test"))
-    val pets = if (owner == null) emptyList() else farPets()
+    val pets = if (owner == null) emptyList() else farPets() + extraPets
     if (owner != null) {
         val file = world.resolve("data/friends_for_life_tracked_pets.dat").apply { parentFile.mkdirs() }
         val root = nbtCompound("data" to nbtCompound(
@@ -898,24 +1023,25 @@ fun generateTestWorld(server: SmokeServer, java: String, jar: File, log: File, o
         ))
         DataOutputStream(GZIPOutputStream(file.outputStream())).use { out -> out.writeByte(10); out.writeUTF(""); root.write(out) }
     }
-    val commands = if (owner == null) emptyList() else buildList {
+    val commands = setup + (if (owner == null) emptyList() else buildList {
         add("forceload add 5000 5000")
         addAll(netherRoomCommands)
         pets.forEach { p ->
+            if (p.inWater) addAll(waterTankCommands(p))
             add(farPetSummon(p, owner.first))
             add("execute unless entity ${p.entity} run say FFL-WORLD ${p.name} wasn't summoned")
             if (p.saddled) add("data get entity ${p.entity} $saddlePath") // checked below
-            if (p.armored) add("data get entity ${p.entity} $bodyArmorPath")
+            if (p.armor != null) add("data get entity ${p.entity} $bodyArmorPath")
         }
         add("forceload remove 5000 5000")
         add("execute in minecraft:the_nether run forceload remove -3 -3 7 3")
-    }
+    }) + cleanup
     val modsDir = server.dir.resolve("mods").apply { mkdirs() }
     (server.mods() + jar).forEach { it.copyTo(modsDir.resolve(it.name)) }
     server.dir.resolve("eula.txt").writeText("eula=true\n")
     server.dir.resolve("server.properties").writeText(
         listOf(
-            "online-mode=false", "server-port=25599", "level-name=prism-world", "level-type=minecraft\\:flat", "difficulty=peaceful",
+            "online-mode=false", "server-port=${ServerSocket(0).use { it.localPort }}", "level-name=prism-world", "level-type=minecraft\\:flat", "difficulty=peaceful",
             "spawn-protection=0", "view-distance=4", "simulation-distance=4",
         ).joinToString("\n", postfix = "\n")
     )
@@ -939,18 +1065,16 @@ fun generateTestWorld(server: SmokeServer, java: String, jar: File, log: File, o
                 smokeProblemPatterns.any { it.containsMatchIn(line) })
         }
     }.toMutableList()
-    pets.filter { it.saddled }.forEach { p ->
-        if (synchronized(lines) { lines.none { "has the following entity data" in it && "minecraft:saddle" in it } }) {
-            problems += "${p.name} has no saddle"
-        }
+    // /data get prints the pet's name in its reply ("Far Horse has the following entity data: ...")
+    fun dataLine(p: FarPet, value: String) = synchronized(lines) {
+        lines.any { "${p.name} has the following entity data" in it && value in it }
     }
-    pets.filter { it.armored }.forEach { p ->
-        if (synchronized(lines) { lines.none { "has the following entity data" in it && "minecraft:wolf_armor" in it } }) {
-            problems += "${p.name} has no wolf armor"
-        }
-    }
-    // The mod rewrites the pet records when the world saves; the far pets must still be in them
-    val petsFile = world.resolve("data/friends_for_life_tracked_pets.dat")
+    pets.filter { it.saddled && !dataLine(it, "minecraft:saddle") }.forEach { problems += "${it.name} has no saddle" }
+    pets.filter { it.armor != null && !dataLine(it, it.armor) }.forEach { problems += "${it.name} has no ${it.armor}" }
+    // The mod rewrites the pet records when the world saves; the far pets must still be in them. From 26.1 that's in
+    // data/friendsforlife/: the records are written where earlier versions keep them, and the mod moves them there.
+    val petsFile = world.resolve(if (mcAtLeast("26.1")) "data/friendsforlife/friends_for_life_tracked_pets.dat"
+        else "data/friends_for_life_tracked_pets.dat")
     if (pets.isNotEmpty()) {
         @Suppress("UNCHECKED_CAST")
         val saved = if (!petsFile.isFile) emptySet() else {
@@ -989,6 +1113,61 @@ fun findJava(major: Int, prismData: File): File? {
         }?.resolve("bin/java")
 }
 
+/**
+ * Sets [settings] in a Prism instance.cfg, in its [General] section, removing other copies of those keys. Prism adds
+ * other sections (e.g. [UI]) when it saves the file, and ignores instance settings outside [General], so appending to
+ * the end of the file doesn't work once Prism has saved it. Values with commas must be quoted (Qt reads a list).
+ * Prism must be closed: a running Prism writes its own copy back.
+ */
+fun writePrismSettings(cfg: File, settings: Map<String, String>) {
+    val kept = cfg.readLines().filterNot { line -> settings.keys.any { line.startsWith("$it=") } }.toMutableList()
+    var general = kept.indexOf("[General]")
+    if (general < 0) {
+        kept.add(0, "[General]")
+        general = 0
+    }
+    // At the end of [General]: before the next section, or the blank line that comes before it
+    var end = (general + 1 until kept.size).firstOrNull { kept[it].startsWith("[") } ?: kept.size
+    while (end > general + 1 && kept[end - 1].isBlank()) end--
+    kept.addAll(end, settings.map { (key, value) -> "$key=$value" })
+    cfg.writeText(kept.joinToString("\n") + "\n")
+}
+
+/**
+ * Prism's "Wrapper command" for the test instances: runs the game on a virtual X display (e.g. an Xvfb on :99) while
+ * .gradle/ffl-test/headless names one, so automated UI tests and screenshots don't take over the desktop or its input.
+ * Delete that file to play on the desktop again. Written on each setup; returns its path.
+ */
+fun prismDisplayWrapper(): String {
+    val script = rootProject.file(".gradle/ffl-test/display-wrapper.sh")
+    script.parentFile.mkdirs()
+    script.writeText("""
+        #!/usr/bin/env bash
+        # Written by Friends For Life's Gradle build (see prismDisplayWrapper in build.gradle.kts).
+        # While the file "headless" next to this script exists, the game runs on the X display named in it (e.g. :99),
+        # without sound.
+        dir="${'$'}(dirname "${'$'}(readlink -f "${'$'}0")")"
+        if [[ -f "${'$'}dir/headless" ]]; then
+          export DISPLAY="${'$'}(tr -d '[:space:]' < "${'$'}dir/headless")"
+          unset WAYLAND_DISPLAY
+          export ALSOFT_DRIVERS=null # no sound: OpenAL Soft (Minecraft's audio) opens no output device
+        fi
+        exec "${'$'}@"
+    """.trimIndent() + "\n")
+    script.setExecutable(true)
+    return script.path
+}
+
+/**
+ * Prism's log window stays closed for the test instances, also when a game is stopped from outside (an automated
+ * test), which Prism counts as a crash. The log is still in the instance's logs folder and Prism's Minecraft Log tab.
+ */
+val prismConsoleSettings = mapOf("OverrideConsole" to "true", "ShowConsole" to "false",
+    "ShowConsoleOnError" to "false", "AutoCloseConsole" to "true")
+
+/** The test instances' games open in a maximized window */
+val prismWindowSettings = mapOf("OverrideWindow" to "true", "LaunchMaximized" to "true")
+
 fun registerPrismInstance(
     taskPrefix: String,
     label: String,
@@ -1007,7 +1186,7 @@ fun registerPrismInstance(
     val instanceDir = prismInstances.resolve(instanceName)
     val debugPort = (findProperty("prism.debug_port_$taskPrefix") as String?) ?: defaultDebugPort.toString()
     val debugArgs = "-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=$debugPort"
-    val javaMajor = if (minecraft == "1.20.1") 17 else 21
+    val javaMajor = modstitch.javaVersion.get()
     val modJar = modstitch.finalJarTask.flatMap { it.archiveFile }
 
     val prepare = tasks.register("${taskPrefix}Prepare") {
@@ -1046,13 +1225,11 @@ fun registerPrismInstance(
                 )
             }
             val java = findJava(javaMajor, prismData)
-            val managed = listOf("OverrideJavaArgs=", "JvmArgs=", "OverrideJavaLocation=", "JavaPath=")
-            val lines = cfg.readLines().filterNot { line -> managed.any { line.startsWith(it) } }
-            val javaLines = if (java != null) listOf("OverrideJavaLocation=true", "JavaPath=${java.path}") else {
-                logger.warn("No Java $javaMajor found for '$instanceName'; Prism will use its default. Set prism.java_$javaMajor.")
-                emptyList()
-            }
-            cfg.writeText((lines + "OverrideJavaArgs=true" + "JvmArgs=$debugArgs" + javaLines).joinToString("\n") + "\n")
+            if (java == null) logger.warn("No Java $javaMajor found for '$instanceName'; Prism will use its default. Set prism.java_$javaMajor.")
+            // Quoted: Prism's settings (Qt INI) read an unquoted comma as a list separator, and then drop the whole line
+            writePrismSettings(cfg, mapOf("OverrideJavaArgs" to "true", "JvmArgs" to "\"$debugArgs\"",
+                "OverrideJavaLocation" to (java != null).toString(), "JavaPath" to (java?.path ?: ""),
+                "OverrideCommands" to "true", "WrapperCommand" to prismDisplayWrapper()) + prismConsoleSettings + prismWindowSettings)
             instanceDir.resolve("mmc-pack.json").writeText(
                 """
                 {
@@ -1102,7 +1279,11 @@ fun registerPrismInstance(
     }
 
     prismPrepareAll.configure { dependsOn(prepare) }
+    registerPrismLaunch(taskPrefix, label, instanceName, prepare, debugPort)
+}
 
+fun registerPrismLaunch(taskPrefix: String, label: String, instanceName: String, prepare: TaskProvider<Task>, debugPort: String) {
+    val home = System.getProperty("user.home")
     tasks.register("${taskPrefix}Launch") {
         group = "friendsforlife"
         description = "Launches Friends For Life on $label (Prism Launcher)"
@@ -1145,6 +1326,360 @@ if (loader == "neoforge") {
         if (minecraft == "1.21.1") 5006 else 5007, "NeoForge $minecraft")
 }
 
+// Homestead, a Fabric 1.20.1 modpack that ships this mod (1.3.1 in Homestead 2.0.2), for reproducing players' bugs
+// among its ~370 mods and checking the fixes on a world from the old version (1.20.1-fabric only):
+//   ./gradlew "Run FFL Homestead" -Phomestead.ffl=pack   the pack as players have it, with its own Friends For Life
+//   ./gradlew "Run FFL Homestead"                        the same instance and worlds, with the jar built here
+// prism.homestead is the pack on CurseForge, as <project id>:<version>. Its files are looked up with a CurseForge API key
+// (curseforge.api_key, see PUBLISHING.md), needed only the first time: the pack and its file list are kept in
+// .gradle/modpacks. Mods whose authors don't allow downloads by other programs are listed with their links; they're
+// picked up from ~/Downloads. A different pack version (or source) starts with an empty mods folder, and the old one is
+// kept beside it as mods-before-<time>. The pack is installed into the
+// "FFL Homestead" instance (mods, configs, resource packs: about 1 GB; client-side files only). Later runs only switch
+// the Friends For Life jar and download what's missing; configs and worlds are kept. Debugger port 5012.
+/**
+ * Every modded mob in Homestead that can be a pet, already the player's but not collared, south of spawn (0 -60 0):
+ * sitting ones in a fenced area from z=10, a paddock with the horses from z=24, a pool with the nautiluses and a
+ * harnessed, claimed happy ghast to the east, and chests with a collar for each at z=8.
+ * Summoned once per world, when the player joins or comes near. From a scan of the pack's (2.0.2) mods for classes that
+ * extend TamableAnimal or AbstractHorse, plus AddonPetKind's.
+ */
+fun homesteadPetCommands(owner: UUID): List<String> {
+    val sitting = listOf("capybara", "chameleon", "mossbloom").map { "clutter:$it" } +
+        listOf("fernling", "mushling", "mystical_elk").map { "cozystudioscore:$it" } +
+        listOf("deeperdarker:sculk_snapper", "duckling:duck", "friendsandfoes:glare", "hexalia:cacofey", "ribbits:ribbit") +
+        listOf("dog", "minisheep", "owl", "red_wolf").map { "wildernature:$it" } + listOf("spawn:ant", "spawn:hamster") +
+        listOf("baby_creeper", "baby_enderman", "baby_iron_golem", "baby_skeleton").map { "squish:$it" }
+    val horses = listOf("american_paint", "andalusian", "appaloosa", "arabian", "belgian", "clydesdale", "friesian", "haflinger",
+        "icelandic", "morgan", "mustang", "percheron", "quarter", "shire", "thoroughbred").map { "icys-better-horses:${it}_horse" } + "vinery:mule"
+    val swimming = listOf("minecraft:nautilus", "minecraft:zombie_nautilus")
+    val owned = "Tags:[\"ffl_pet\"],PersistenceRequired:1b,Owner:${snbtUuid(owner)}"
+    val collars = sitting.size + horses.size + swimming.size + 1
+    return buildList {
+        add("fill -1 -60 8 0 -60 8 minecraft:chest[facing=north]")
+        repeat(collars) { add("item replace block ${-(it / 27)} -60 8 container.${it % 27} with friendsforlife:collar") }
+        // Fenced, as some of them don't sit
+        add("fill -18 -60 10 18 -60 20 minecraft:oak_fence outline")
+        add("setblock 0 -60 10 minecraft:oak_fence_gate")
+        sitting.forEachIndexed { i, type ->
+            val extra = if (type == "ribbits:ribbit") "TameableRibbitsOwner:${snbtUuid(owner)},TameableRibbitsSitting:1b" else "Sitting:1b"
+            add("summon $type ${-15 + i % 11 * 3} -60 ${12 + i / 11 * 4} {$owned,$extra}")
+        }
+        add("fill -15 -60 24 15 -60 40 minecraft:oak_fence outline")
+        add("fill -14 -60 25 14 -60 39 minecraft:air")
+        add("setblock 0 -60 24 minecraft:oak_fence_gate")
+        horses.forEachIndexed { i, type -> add("summon $type ${-12 + i % 6 * 5} -60 ${27 + i / 6 * 4} {$owned,Tame:1b}") }
+        add("fill 20 -63 10 30 -61 20 minecraft:water")
+        swimming.forEachIndexed { i, type -> add("summon $type ${23 + i * 4} -62 15 {$owned}") }
+        add("summon minecraft:happy_ghast 26 -52 30 {Tags:[\"ffl_pet\"],PersistenceRequired:1b,FriendsForLifeClaimant:${snbtUuid(owner)}," +
+            "ArmorItems:[{},{},{id:\"minecraft:white_harness\",Count:1b},{}]}")
+    }
+}
+
+prop("prism.homestead") homestead@{ packId ->
+    // The pack is Fabric 1.20.1: elsewhere (e.g. the property set in ~/.gradle) it would break preparePrismInstances
+    if (loader != "fabric" || minecraft != "1.20.1") return@homestead
+    val instanceName = "FFL Homestead"
+    val home = System.getProperty("user.home")
+    val prismData = file((findProperty("prism.data") as String?) ?: "$home/.local/share/PrismLauncher")
+    val instanceDir = (prismData.resolve("prismlauncher.cfg").takeIf { it.isFile }?.readLines()
+        ?.firstOrNull { it.startsWith("InstanceDir=") }?.substringAfter("=")?.trim()?.takeIf { it.isNotEmpty() }
+        ?.let { prismData.resolve(it) } ?: prismData.resolve("instances")).resolve(instanceName)
+    val debugPort = (findProperty("prism.debug_port_homesteadPrism") as String?) ?: "5012"
+    val javaMajor = modstitch.javaVersion.get()
+    val modJar = modstitch.finalJarTask.flatMap { it.archiveFile }
+    val usePackJar = when (val choice = (findProperty("homestead.ffl") as String?) ?: "built") {
+        "pack" -> true
+        "built" -> false
+        else -> throw GradleException("homestead.ffl is '$choice'; use 'pack' or 'built'")
+    }
+    val downloadHosts = setOf("edge.forgecdn.net", "mediafilez.forgecdn.net", "mediafiles.forgecdn.net") // CurseForge's
+    val packProject = packId.substringBefore(':')
+    val packVersion = packId.substringAfter(':', "")
+    if (packProject.toIntOrNull() == null || packVersion.isEmpty()) throw GradleException("prism.homestead is '$packId'; expected <CurseForge project id>:<version>")
+
+    val prepare = tasks.register("homesteadPrismPrepare") {
+        group = "friendsforlife"
+        description = "Installs the Homestead modpack, with this jar in place of its Friends For Life, into a Prism instance"
+        dependsOn(modstitch.finalJarTask)
+        doLast {
+            if (ProcessHandle.allProcesses().anyMatch { p ->
+                    p.info().command().orElse("").substringAfterLast('/').startsWith("java") &&
+                        p.info().commandLine().orElse("").contains(instanceDir.path + "/")
+                }) {
+                logger.warn("Skipped '$instanceName': its game is running. Close it and run this again to update it.")
+                return@doLast
+            }
+            val jar = modJar.get().asFile
+            if (ZipFile(jar).use { it.getEntry("net/arcana/friendsforlife/Init.class") == null }) throw GradleException(
+                "${jar.name} contains no mod classes. Use ./gradlew \"Run $instanceName\", or make ${project.name} the active Stonecutter version first."
+            )
+            fun download(url: String, target: File, sha1: String?) {
+                val uri = URI(url.replace(" ", "%20").replace("[", "%5B").replace("]", "%5D")) // CurseForge doesn't encode these
+                if (uri.scheme != "https" || uri.host !in downloadHosts) throw GradleException("Not downloading $url: unexpected host")
+                val part = File(target.parentFile.apply { mkdirs() }, target.name + ".part")
+                val digest = MessageDigest.getInstance("SHA-1")
+                uri.toURL().openStream().use { input ->
+                    DigestOutputStream(part.outputStream(), digest).use { input.copyTo(it) }
+                }
+                val actual = digest.digest().joinToString("") { "%02x".format(it) }
+                if (sha1 != null && actual != sha1) {
+                    part.delete()
+                    throw GradleException("$url has SHA-1 $actual, expected $sha1")
+                }
+                target.delete()
+                if (!part.renameTo(target)) throw GradleException("Couldn't write ${target.path}")
+            }
+            /** Calls the CurseForge API (https://docs.curseforge.com) and returns the whole response */
+            fun curseforge(path: String, body: Any? = null): Map<*, *> {
+                if (curseforgeApiKey.isEmpty()) throw GradleException("Downloading Homestead from CurseForge needs an API key: create one at " +
+                    "https://console.curseforge.com and set curseforge.api_key in secrets.properties (it isn't the upload token).")
+                val connection = URI("https://api.curseforge.com/v1/$path").toURL().openConnection() as HttpURLConnection
+                connection.instanceFollowRedirects = false // don't send the key anywhere else
+                connection.connectTimeout = 30_000
+                connection.readTimeout = 60_000
+                connection.setRequestProperty("x-api-key", curseforgeApiKey)
+                connection.setRequestProperty("Accept", "application/json")
+                if (body != null) {
+                    connection.doOutput = true
+                    connection.setRequestProperty("Content-Type", "application/json")
+                    connection.outputStream.use { it.write(groovy.json.JsonOutput.toJson(body).toByteArray()) }
+                }
+                val status = connection.responseCode
+                if (status == 401 || status == 403) throw GradleException("CurseForge refused the API key for ${path.substringBefore('?')} (HTTP $status). Check curseforge.api_key in secrets.properties.")
+                if (status != 200) throw GradleException("CurseForge answered HTTP $status for $path")
+                return connection.inputStream.use { groovy.json.JsonSlurper().parse(it) as Map<*, *> }
+            }
+            fun dataList(response: Map<*, *>) = (response["data"] as List<*>).map { it as Map<*, *> }
+            fun id(value: Any?) = (value as Number).toInt()
+            fun sha1Of(file: Map<*, *>) = (file["hashes"] as List<*>?).orEmpty().map { it as Map<*, *> }
+                .firstOrNull { id(it["algo"]) == 1 }?.get("value") as String?
+
+            val packDir = rootProject.file(".gradle/modpacks")
+            val packFile = packDir.resolve("homestead-$packVersion.zip")
+            if (!packFile.isFile) {
+                // By id, not slug: API keys can be refused for mods/search and still work for the rest
+                val project = curseforge("mods/$packProject")["data"] as Map<*, *>
+                val releases = mutableListOf<Map<*, *>>()
+                while (true) {
+                    val page = dataList(curseforge("mods/$packProject/files?gameVersion=$minecraft&pageSize=50&index=${releases.size}"))
+                    releases += page
+                    if (page.size < 50) break
+                }
+                val version = Regex("(?<![\\d.])" + Regex.escape(packVersion) + "(?!\\.?\\d)")
+                val release = releases.filter { it["isServerPack"] != true }
+                    .firstOrNull { version.containsMatchIn(it["displayName"].toString()) || version.containsMatchIn(it["fileName"].toString()) }
+                    ?: throw GradleException("CurseForge has no ${project["name"]} $packVersion for $minecraft. It has: " +
+                        releases.filter { it["isServerPack"] != true }.joinToString { it["displayName"].toString() })
+                val url = release["downloadUrl"] as String?
+                    ?: throw GradleException("CurseForge doesn't allow downloading ${release["fileName"]} from here; download it from " +
+                        "${(project["links"] as Map<*, *>)["websiteUrl"]}/files/${id(release["id"])} and save it as ${packFile.path}")
+                logger.lifecycle("Downloading ${release["fileName"]} from CurseForge...")
+                download(url, packFile, sha1Of(release))
+            }
+            val game = instanceDir.resolve(".minecraft").apply { mkdirs() }
+            fun inGame(path: String): File = game.resolve(path).also {
+                if (!it.canonicalFile.startsWith(game.canonicalFile)) throw GradleException("${packFile.name} has a file outside the game folder: $path")
+            }
+            val fabricLoaderVersion: String
+            val packJars: List<String> // the pack's own Friends For Life
+            val packFflJar: File // ...downloaded beside the pack
+            ZipFile(packFile).use { zip ->
+                val manifest = groovy.json.JsonSlurper().parse(zip.getInputStream(zip.getEntry("manifest.json"))) as Map<*, *>
+                val versions = manifest["minecraft"] as Map<*, *>
+                if (versions["version"] != minecraft) throw GradleException("${packFile.name} is for Minecraft ${versions["version"]}, not $minecraft")
+                fabricLoaderVersion = (versions["modLoaders"] as List<*>).map { (it as Map<*, *>)["id"] as String }
+                    .firstOrNull { it.startsWith("fabric-") }?.removePrefix("fabric-") ?: throw GradleException("${packFile.name} isn't a Fabric pack")
+
+                // The manifest only has ids. What they are is looked up once and kept beside the pack
+                val fileList = packDir.resolve("${packFile.nameWithoutExtension}-files.json")
+                if (!fileList.isFile) {
+                    val listed = (manifest["files"] as List<*>).map { it as Map<*, *> }.filter { it["required"] != false }
+                    val found = listed.map { id(it["fileID"]) }.distinct().chunked(200)
+                        .flatMap { dataList(curseforge("mods/files", mapOf("fileIds" to it))) }.associateBy { id(it["id"]) }
+                    val projects = listed.map { id(it["projectID"]) }.distinct().chunked(200)
+                        .flatMap { dataList(curseforge("mods", mapOf("modIds" to it))) }.associateBy { id(it["id"]) }
+                    val unknown = listed.filter { id(it["fileID"]) !in found || id(it["projectID"]) !in projects }
+                    if (unknown.isNotEmpty()) throw GradleException("CurseForge no longer has ${unknown.size} of the pack's files: " +
+                        unknown.joinToString { "project ${it["projectID"]} file ${it["fileID"]}" })
+                    val entries = listed.map {
+                        val file = found.getValue(id(it["fileID"]))
+                        val project = projects.getValue(id(it["projectID"]))
+                        val folder = when (val type = id(project["classId"])) {
+                            6 -> "mods"
+                            12 -> "resourcepacks"
+                            6552 -> "shaderpacks"
+                            6945 -> "datapacks"
+                            else -> throw GradleException("${project["name"]} is of an unknown CurseForge type ($type)")
+                        }
+                        mapOf("path" to "$folder/${file["fileName"]}", "size" to file["fileLength"], "sha1" to sha1Of(file), "url" to file["downloadUrl"],
+                            "name" to project["name"], "page" to "${(project["links"] as Map<*, *>)["websiteUrl"]}/download/${id(file["id"])}")
+                    }
+                    fileList.writeText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(entries)))
+                }
+                val files = (groovy.json.JsonSlurper().parse(fileList) as List<*>).map { it as Map<*, *> }
+                packJars = files.map { it["path"] as String }.filter { Regex("mods/friendsforlife-[^/]*\\.jar").matches(it) }
+
+                // Configs, resource packs etc. that come inside the pack: once per pack version, so changes made in the
+                // instance afterwards are kept
+                val installedPack = game.resolve(".friendsforlife-pack")
+                val installing = game.resolve(".friendsforlife-pack-installing") // left behind by an interrupted install
+                if (!installedPack.isFile || installedPack.readText().trim() != "curseforge:$packId") {
+                    logger.lifecycle("Installing ${packFile.name} into '$instanceName'...")
+                    // Another pack's mods would load beside this one's
+                    val oldMods = game.resolve("mods")
+                    if (oldMods.isDirectory && !(installing.isFile && installing.readText().trim() == packId)) {
+                        val kept = game.resolve("mods-before-" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")))
+                        if (!oldMods.renameTo(kept)) throw GradleException("Couldn't move ${oldMods.path} to ${kept.path}")
+                        logger.lifecycle("The previous mods are kept in ${kept.path}")
+                    }
+                    installing.writeText(packId + "\n")
+                    val prefix = (manifest["overrides"] as String? ?: "overrides") + "/"
+                    zip.entries().asSequence().filter { it.name.startsWith(prefix) && !it.isDirectory }.forEach { entry ->
+                        val target = inGame(entry.name.removePrefix(prefix)).apply { parentFile.mkdirs() }
+                        zip.getInputStream(entry).use { input -> target.outputStream().use { input.copyTo(it) } }
+                    }
+                }
+                val wanted = files.filter { usePackJar || it["path"] !in packJars }
+                val missing = wanted.filter { inGame(it["path"] as String).let { f -> !f.isFile || f.length() != (it["size"] as Number).toLong() } }
+                val (blocked, downloadable) = missing.partition { it["url"] == null }
+                if (downloadable.isNotEmpty()) {
+                    logger.lifecycle("Downloading ${downloadable.size} of the pack's ${wanted.size} files (${downloadable.sumOf { (it["size"] as Number).toLong() } / (1 shl 20)} MiB)...")
+                    downloadable.parallelStream().forEach { download(it["url"] as String, inGame(it["path"] as String), it["sha1"] as String?) }
+                }
+                // Files their authors only allow downloading from CurseForge's site
+                val toDownload = blocked.filter {
+                    val saved = File(System.getProperty("user.home"), "Downloads/" + (it["path"] as String).substringAfterLast('/'))
+                    val sha1 = if (saved.isFile) MessageDigest.getInstance("SHA-1").digest(saved.readBytes()).joinToString("") { b -> "%02x".format(b) } else null
+                    val usable = sha1 != null && saved.length() == (it["size"] as Number).toLong() && (it["sha1"] == null || it["sha1"] == sha1)
+                    if (usable) saved.copyTo(inGame(it["path"] as String).apply { parentFile.mkdirs() }, overwrite = true)
+                    !usable
+                }
+                if (toDownload.isNotEmpty()) throw GradleException("${toDownload.size} of the pack's files can only be downloaded in a browser. " +
+                    "Save them in ~/Downloads and run this again:\n" + toDownload.joinToString("\n") { "    ${it["name"]}: ${it["page"]}" })
+                installedPack.writeText("curseforge:$packId\n")
+                installing.delete()
+
+                // The pack's own Friends For Life, kept beside the pack: the test world is generated with it, so it's a
+                // world from the version players have
+                val packJarFile = files.firstOrNull { it["path"] in packJars }
+                    ?: throw GradleException("${packFile.name} has no Friends For Life jar")
+                packFflJar = packDir.resolve((packJarFile["path"] as String).substringAfterLast('/'))
+                if (!packFflJar.isFile) download(packJarFile["url"] as String? ?: throw GradleException("CurseForge doesn't allow downloading ${packJarFile["path"]}"),
+                    packFflJar, packJarFile["sha1"] as String?)
+            }
+
+            // Prism settings: created once (Prism edits the file afterwards), debug args kept in place.
+            // Prism's default 4 GB isn't enough for the pack.
+            val cfg = instanceDir.resolve("instance.cfg")
+            if (!cfg.exists()) {
+                cfg.writeText(
+                    """
+                    [General]
+                    ConfigVersion=1.2
+                    InstanceType=OneSix
+                    name=$instanceName
+                    iconKey=default
+                    notes=Managed by Friends For Life's Gradle build. The Homestead modpack; its Friends For Life jar is replaced on each run.
+                    OverrideMemory=true
+                    MinMemAlloc=1024
+                    MaxMemAlloc=8192
+                    """.trimIndent() + "\n"
+                )
+            }
+            val java = findJava(javaMajor, prismData)
+            if (java == null) logger.warn("No Java $javaMajor found for '$instanceName'; Prism will use its default. Set prism.java_$javaMajor.")
+            // Quoted: Prism's settings (Qt INI) read an unquoted comma as a list separator, and then drop the whole line
+            writePrismSettings(cfg, mapOf("OverrideJavaArgs" to "true",
+                "JvmArgs" to "\"-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=$debugPort\"",
+                "OverrideJavaLocation" to (java != null).toString(), "JavaPath" to (java?.path ?: ""),
+                "OverrideCommands" to "true", "WrapperCommand" to prismDisplayWrapper()) + prismConsoleSettings + prismWindowSettings)
+            instanceDir.resolve("mmc-pack.json").writeText(
+                """
+                {
+                    "components": [
+                        { "uid": "net.minecraft", "version": "$minecraft", "important": true },
+                        { "uid": "net.fabricmc.intermediary", "version": "$minecraft" },
+                        { "uid": "net.fabricmc.fabric-loader", "version": "$fabricLoaderVersion" }
+                    ],
+                    "formatVersion": 1
+                }
+                """.trimIndent() + "\n"
+            )
+
+            // Exactly one Friends For Life: the pack's or the one built here (the pack has the other mods it needs)
+            val modsDir = game.resolve("mods").apply { mkdirs() }
+            val installed = modsDir.resolve(".friendsforlife-installed")
+            if (installed.exists()) installed.readLines().filter { it.isNotBlank() }.forEach { modsDir.resolve(it).delete() }
+            if (usePackJar) {
+                installed.delete()
+            } else {
+                packJars.forEach { inGame(it).delete() }
+                jar.copyTo(modsDir.resolve(jar.name), overwrite = true)
+                installed.writeText(jar.name + "\n")
+            }
+            logger.lifecycle("'$instanceName' (Java ${java?.path ?: "Prism's default"}, debugger port $debugPort) has " +
+                (if (usePackJar) "the pack's own ${packJars.joinToString { it.substringAfterLast('/') }}" else jar.name))
+
+            // Test world: the "FFL Test" world of the other instances (far pets, Nether wolf, kit), generated once with
+            // the pack's own Friends For Life, plus what's needed to reproduce bugs players had with it in Homestead.
+            // Near spawn (0 -60 0), in a row 6 blocks north:
+            //   Cart Horse (-0): a forever pet (collared, saddled), for the cart-cargo duplication of issue #2: put an
+            //                    Upgraded Saddle and a Horse Cart on it (Icy's Better Horses), a chest on the cart, sand in
+            //                    the chest, summon it, empty the chest, summon again without it unloading
+            //   Fresh Horse (+4): tamed and saddled but not collared, for collaring it in game
+            //   Boat Wolf (-4):  tamed, not collared, sitting in a boat: collaring a pet that rides something saved it
+            //                    without its type in 1.3.x, and it came back from a summon as a pig
+            // A chest 2 blocks west, 1 north of the player has the Icy's items, chests, sand and spare collars.
+            val save = game.resolve("saves/$testWorldName")
+            if (!save.exists()) {
+                val server = smokeServers.first { it.label == "Fabric $minecraft" }
+                logger.lifecycle("Generating the '$testWorldName' world for '$instanceName' on a ${server.label} server with ${packFflJar.name}...")
+                val log = layout.buildDirectory.file("prism/homesteadPrism-world.log").get().asFile
+                val player = prismPlayer(prismData)
+                if (player == null) logger.warn("No active Prism account found, so the test world has no pets. Sign in to Prism, " +
+                    "delete ${save.path} and run this again.")
+                val owner = player?.let { snbtUuid(it.first) }
+                val cartHorse = FarPet("horse", "Cart Horse", 0, false, z = -6, saddled = true)
+                val area = "-16 -16 15 15"
+                val setup = listOf("setworldspawn 0 -60 0", "gamerule spawnRadius 0", "forceload add $area") + if (owner == null) emptyList() else listOf(
+                    "summon minecraft:horse 4 -60 -6 {Tame:1b,Owner:$owner,SaddleItem:{id:\"minecraft:saddle\",Count:1b},CustomName:'\"Fresh Horse\"'}",
+                    "summon minecraft:boat -4 -60 -6 {Type:\"oak\",Passengers:[{id:\"minecraft:wolf\",Owner:$owner,Sitting:1b,CustomName:'\"Boat Wolf\"'}]}",
+                    "execute unless entity @e[type=minecraft:horse,name=\"Fresh Horse\"] run say FFL-WORLD Fresh Horse wasn't summoned",
+                    "execute unless entity @e[type=minecraft:wolf,name=\"Boat Wolf\"] run say FFL-WORLD Boat Wolf wasn't summoned",
+                )
+                val world = generateTestWorld(server, smokeJava.get().executablePath.asFile.path, packFflJar, log, player,
+                    extraPets = listOf(cartHorse), setup = setup, cleanup = listOf("forceload remove $area"))
+                world.copyRecursively(save)
+                world.deleteRecursively() // the server's copy holds the player's UUID and name; keep only the instance's
+            }
+            // The pack's modded pets are added by the kit instead (homesteadPetCommands): the server above lacks its mods.
+            // Updated on every run (the world loads them when opened)
+            writeTestKitDatapack(save.resolve("datapacks/ffl_test"))
+            val kit = save.resolve("datapacks/ffl_homestead").apply { deleteRecursively() }
+            kit.resolve("pack.mcmeta").apply { parentFile.mkdirs() }
+                .writeText("""{ "pack": { "description": "Friends For Life Homestead test kit", "pack_format": 15 } }""" + "\n")
+            kit.resolve("data/minecraft/tags/functions/tick.json").apply { parentFile.mkdirs() }
+                .writeText("""{ "values": ["ffl_homestead:tick"] }""" + "\n")
+            val functions = kit.resolve("data/ffl_homestead/functions").apply { mkdirs() }
+            val petOwner = prismPlayer(prismData)?.first
+            functions.resolve("tick.mcfunction").writeText("execute as @a[tag=!ffl_homestead_kit] at @s run function ffl_homestead:kit\n" +
+                if (petOwner == null) "" else "execute as @a[tag=!ffl_homestead_pets,x=0,y=-60,z=0,distance=..48] run function ffl_homestead:pets\n")
+            if (petOwner != null) functions.resolve("pets.mcfunction")
+                .writeText((homesteadPetCommands(petOwner) + "tag @s add ffl_homestead_pets").joinToString("\n", postfix = "\n"))
+            functions.resolve("kit.mcfunction").writeText((listOf("setblock ~-2 ~ ~-1 minecraft:chest") + listOf(
+                "icys-better-horses:upgraded_saddle 1", "icys-better-horses:upgraded_saddle 1",
+                "icys-better-horses:horse_cart_gear 1", "icys-better-horses:horse_cart_gear 1",
+                "minecraft:chest 4", "minecraft:sand 64", "minecraft:sand 64", "minecraft:sand 64",
+                "friendsforlife:collar 1", "friendsforlife:collar 1",
+            ).mapIndexed { slot, item -> "item replace block ~-2 ~ ~-1 container.$slot with $item" } +
+                "tag @s add ffl_homestead_kit").joinToString("\n", postfix = "\n"))
+        }
+    }
+    prismPrepareAll.configure { dependsOn(prepare) }
+    registerPrismLaunch("homesteadPrism", "Homestead (Fabric $minecraft)", instanceName, prepare, debugPort)
+}
+
 // Fabric, with Fabric API and owo-lib from Modrinth
 if (loader == "fabric") {
     val fabricMods = configurations.create("fabricPrismMods") {
@@ -1157,5 +1692,5 @@ if (loader == "fabric") {
     registerPrismInstance("fabricPrism", "Fabric $minecraft", "FFL Fabric $minecraft",
         """{ "uid": "net.fabricmc.intermediary", "version": "$minecraft" },
                         { "uid": "net.fabricmc.fabric-loader", "version": "${findProperty("prism.fabric_loader") ?: fabricLoader}" }""", fabricMods,
-        when (minecraft) { "1.20.1" -> 5008; "1.21.1" -> 5009; else -> 5010 }, "Fabric $minecraft")
+        when (minecraft) { "1.20.1" -> 5008; "1.21.1" -> 5009; "1.21.10" -> 5010; else -> 5011 }, "Fabric $minecraft")
 }

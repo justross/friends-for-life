@@ -6,6 +6,10 @@ import net.arcana.friendsforlife.items.CollarItem;
 import net.arcana.friendsforlife.items.OcarinaItem;
 import net.arcana.friendsforlife.petdatabase.PetData;
 import net.arcana.friendsforlife.petdatabase.PetTracker;
+import net.arcana.friendsforlife.pets.PetKind;
+import net.arcana.friendsforlife.pets.PetKinds;
+import net.arcana.friendsforlife.util.CompatComponent;
+import net.minecraft.network.chat.Component;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -14,9 +18,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.OwnableEntity;
-import net.minecraft.world.entity.TamableAnimal;
-import net.minecraft.world.entity.animal.horse.AbstractHorse;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -34,92 +36,114 @@ public class EventHandler {
     public static InteractionResult handleEntityUse(Player player, Level world, InteractionHand hand, Entity entity) {
         if (world.isClientSide()) return InteractionResult.PASS;
 
-        if (entity instanceof TamableAnimal tame) {
-            if (!tame.isOwnedBy(player)) return InteractionResult.PASS;
+        PetKind kind = PetKinds.of(entity);
+        if (kind == null) return InteractionResult.PASS;
+        ItemStack stack = player.getItemInHand(hand);
+        if (!kind.isOwnedBy(player, entity)) {
+            return stack.getItem() instanceof CollarItem && !Tags.isUncollarable(entity) && kind.explainRefusal(player, entity)
+                    ? InteractionResult.FAIL : InteractionResult.PASS;
+        }
 
-            ItemStack stack = player.getItemInHand(hand);
-            PetTracker tracker = PetTracker.get(player.level().getServer());
-            PetData pd = tracker.get(((TameableEntityDecorator) tame).friendsforlife_getUuid());
-            // Play heart particle when set to sit. if the player is removing the collar, don't 😭
-            if (pd != null && !(stack.isEmpty() && player.isShiftKeyDown())) {
-                ((ServerLevel) tame.level()).sendParticles(
-                        ParticleTypes.HEART,
-                        tame.getX(),
-                        tame.getY(1),
-                        tame.getZ(),
-                        1,
-                        0.3, 0.3, 0.3,
-                        0.02);
-            }
-            if (stack.getItem() instanceof CollarItem collarItem && pd == null) {
-                return collarItem.applyCollar(stack, (ServerPlayer) player, tame);
-            } else if (stack.isEmpty() && player.isShiftKeyDown()) {
-                ItemStack collar = CollarItem.getCollar(player, tame, pd);
-                if (collar == null) return InteractionResult.PASS;
-                if (pd == null) {
-                    Init.LOGGER.error("Unable to find PetData for tracked entity " + tame.getStringUUID());
-                    return InteractionResult.PASS;
-                }
-                CollarItem.removePet(tame, pd);
+        PetTracker tracker = PetTracker.get(player.level().getServer());
+        PetData pd = tracker.get(((TrackableEntityDecorator) entity).friendsforlife_getUuid());
+        // Play heart particle when set to sit. if the player is removing the collar, don't 😭
+        if (pd != null && !(stack.isEmpty() && player.isShiftKeyDown())) {
+            ((ServerLevel) entity.level()).sendParticles(
+                    ParticleTypes.HEART,
+                    entity.getX(),
+                    entity.getY(1),
+                    entity.getZ(),
+                    1,
+                    0.3, 0.3, 0.3,
+                    0.02);
+        }
+        if (stack.getItem() instanceof CollarItem collarItem && pd == null) {
+            return collarItem.applyCollar(stack, (ServerPlayer) player, entity);
+        } else if (stack.isEmpty() && player.isShiftKeyDown()) {
+            return takeOffCollar(player, entity, pd) ? InteractionResult.CONSUME : InteractionResult.PASS;
+        }
 
-                player.addItem(collar);
-                return InteractionResult.CONSUME;
-            }
-
-            if (stack.getItem() instanceof OcarinaItem ocarina && pd != null) {
-                return ocarina.useOcarinaFromPet(world, player, stack, pd, tame);
-            }
-
-        } else if (entity instanceof AbstractHorse horse) {
-            //? if >=1.21.10 {
-            /*UUID horseOwner = horse.getOwnerReference() != null ? horse.getOwnerReference().getUUID() : null;
-            *///?} else {
-            UUID horseOwner = horse.getOwnerUUID();
-            //?}
-            if (Objects.equals(horseOwner, player.getUUID())) {
-                ItemStack stack = player.getItemInHand(hand);
-                PetTracker tracker = PetTracker.get(player.level().getServer());
-                PetData pd = tracker.get(((TrackableEntityDecorator) horse).friendsforlife_getUuid());
-                // Play heart particle when set to sit. if the player is removing the collar, don't 😭
-                if (pd != null && !(stack.isEmpty() && player.isShiftKeyDown())) {
-                    ((ServerLevel) horse.level()).sendParticles(
-                            ParticleTypes.HEART,
-                            horse.getX(),
-                            horse.getY(1),
-                            horse.getZ(),
-                            1,
-                            0.3, 0.3, 0.3,
-                            0.02);
-                }
-                if (stack.getItem() instanceof CollarItem collarItem && pd == null) {
-                    return collarItem.applyCollar(stack, (ServerPlayer) player, horse);
-                } else if (stack.isEmpty() && player.isShiftKeyDown()) {
-                    ItemStack collar = CollarItem.getCollar(player, horse, pd);
-                    if (collar == null) return InteractionResult.PASS;
-                    if (pd == null) {
-                        Init.LOGGER.error("Unable to find PetData for tracked entity " + horse.getStringUUID());
-                        return InteractionResult.PASS;
-                    }
-                    CollarItem.removePet(horse, pd);
-
-                    player.addItem(collar);
-                    return InteractionResult.CONSUME;
-                }
-
-                if (stack.getItem() instanceof OcarinaItem ocarina && pd != null) {
-                    return ocarina.useOcarinaFromPet(world, player, stack, pd, horse);
-                }
-            }
+        if (stack.getItem() instanceof OcarinaItem ocarina && pd != null) {
+            return ocarina.useOcarinaFromPet(world, player, stack, pd, entity);
         }
         return InteractionResult.PASS;
     }
 
+    /** Untracks the pet and gives its collar to the player, or drops it if their inventory is full. False if it has none. */
+    private static boolean takeOffCollar(Player player, Entity entity, @Nullable PetData pd) {
+        ItemStack collar = CollarItem.getCollar(player, entity, pd);
+        if (collar == null) return false;
+        CollarItem.removePet(entity, pd);
+        if (!collar.isEmpty() && !player.getInventory().add(collar)) player.drop(collar, false);
+        return true;
+    }
 
+    /** True if a collar of the player's can go on the entity: it's of a kind that can be a pet, and theirs */
+    public static boolean isCollarablePetOf(Player player, Entity entity) {
+        PetKind kind = PetKinds.of(entity);
+        return kind != null && !Tags.isUncollarable(entity) && kind.isOwnedBy(player, entity);
+    }
+
+    /** How far away the Collar Pet key reaches. The server allows a little more, for lag and big mobs like horses. */
+    public static final double COLLAR_KEY_RANGE = 5.0;
+
+    /**
+     * The Collar Pet key: puts a collar on the pet the client picked (the first of the player's own pets along their
+     * line of sight, skipping any other mob), or takes it off if it has one. The collar comes from either hand, else
+     * from the inventory.
+     */
+    public static void collarPetByKey(ServerPlayer player, int entityId) {
+        Entity entity = player.level().getEntity(entityId);
+        if (entity == null || !entity.isAlive() ) return;
+        double maxDistance = COLLAR_KEY_RANGE + 3.0;
+        if (player.distanceToSqr(entity) > maxDistance * maxDistance) return;
+        if (!isCollarablePetOf(player, entity)) {
+            // The client can't always tell whose a mob is, so say why nothing happened
+            PetKind kind = PetKinds.of(entity);
+            if (kind != null && !Tags.isUncollarable(entity)) kind.explainRefusal(player, entity);
+            return;
+        }
+
+        PetTracker tracker = PetTracker.get(player.level().getServer());
+        PetData pd = tracker.get(((TrackableEntityDecorator) entity).friendsforlife_getUuid());
+        if (pd != null) {
+            if (takeOffCollar(player, entity, pd)) {
+                CompatComponent.showOverlay(player,
+                        Component.translatable("message.friendsforlife.collar_removed", entity.getName()));
+            }
+            return;
+        }
+
+        ItemStack collar = findCollar(player);
+        if (collar == null) {
+            CompatComponent.showOverlay(player, Component.translatable("message.friendsforlife.no_collar"));
+            return;
+        }
+        ((CollarItem) collar.getItem()).applyCollar(collar, player, entity);
+    }
+
+    @Nullable
+    private static ItemStack findCollar(Player player) {
+        for (InteractionHand hand : InteractionHand.values()) {
+            ItemStack stack = player.getItemInHand(hand);
+            if (stack.getItem() instanceof CollarItem) return stack;
+        }
+        Inventory inventory = player.getInventory();
+        for (int i = 0; i < inventory.getContainerSize(); i++) {
+            ItemStack stack = inventory.getItem(i);
+            if (stack.getItem() instanceof CollarItem) return stack;
+        }
+        return null;
+    }
+
+    /** Snapshots the pet into its record as it unloads (also when it's discarded) */
     public static void handleEntityUnload(Entity entity, Level world) {
         if (entity instanceof TrackableEntityDecorator trackable && trackable.friendsforlife_getUuid() != null && !world.isClientSide()) {
             PetTracker tracker = PetTracker.get(world.getServer());
             PetData pd = tracker.get(trackable.friendsforlife_getUuid());
-            if (pd != null) {
+            // Only the pet itself: not an old copy or a duplicate on its way out
+            if (pd != null && trackable.friendsforlife_getGeneration() >= pd.generation
+                    && entity.getUUID().equals(pd.entityUuid)) {
                 pd.updateEntityData(world.getServer(), entity);
             }
         }
@@ -172,6 +196,14 @@ public class EventHandler {
                 }
                 pd.trySetMode(pd.mode, entity);
                 trackable.friendsforlife_setDowned(pd.isDowned);
+            } else if (uuid != null) {
+                if (trackable.friendsforlife_getGeneration() < tracker.retiredGeneration(uuid)) {
+                    // A copy of a pet that has been untracked since (released, uncollared or removed by an operator)
+                    Init.LOGGER.info("Removing an old copy of untracked pet {}", uuid);
+                    return removeLoadedEntity(server, entity, canCancel);
+                }
+                // A pet untracked while it wasn't loaded keeps what the collar gave it until it loads
+                endCollarStates(entity);
             }
         } else {
             // A tracked pet's entity that isn't a pet anymore e.g. a pig that 1.3.x recreated a pet as
@@ -206,6 +238,37 @@ public class EventHandler {
         }
     }
 
+    /**
+     * Called for every entity about to be added to a server level, before its UUID is registered. Summoning keeps the
+     * pet's entity UUID, so a copy from before a summon (left in a chunk that wasn't loaded) has the same UUID as the
+     * pet. It's given another one here: otherwise the game would drop whichever of the two loads second, which could
+     * be the pet. {@link #handleEntityLoad} then removes the copy for its lower summon count.
+     */
+    public static void separateOldCopy(Entity entity, MinecraftServer server) {
+        if (!(entity instanceof TrackableEntityDecorator trackable) || trackable.friendsforlife_getUuid() == null) {
+            return;
+        }
+        PetTracker tracker = PetTracker.get(server);
+        PetData pd = tracker.get(trackable.friendsforlife_getUuid());
+        boolean old = pd != null
+                ? trackable.friendsforlife_getGeneration() < pd.generation && entity.getUUID().equals(pd.entityUuid)
+                : trackable.friendsforlife_getGeneration() < tracker.retiredGeneration(trackable.friendsforlife_getUuid());
+        if (old) {
+            entity.setUUID(UUID.randomUUID());
+        }
+    }
+
+    /** Ends what being collared did to a mob whose pet isn't tracked anymore: wandering around a home, Guardian mode */
+    public static void endCollarStates(Entity entity) {
+        if (entity instanceof TameableEntityDecorator wanderable && wanderable.friendsforlife_isForceWander()) {
+            TameableWanderHelper.stopWandering(entity);
+        }
+        if (entity instanceof TrackableEntityDecorator trackable) {
+            trackable.friendsforlife_setDowned(false);
+            trackable.friendsforlife_setMode(PetData.FollowMode.COMPANION);
+        }
+    }
+
     @Nullable
     private static Entity findLoadedEntity(MinecraftServer server, UUID entityUuid) {
         for (ServerLevel level : server.getAllLevels()) {
@@ -226,16 +289,5 @@ public class EventHandler {
         }
         server.execute(entity::discard); // next tick, after it has been sent to clients, so they get the removal
         return false;
-    }
-
-    // Snapshot entity to PetData NBT when unloaded
-    public static void handleEntityUnload(Entity entity, ServerLevel world) {
-        if (entity instanceof TamableAnimal tame && !world.isClientSide()) {
-            PetTracker tracker = PetTracker.get(world.getServer());
-            PetData pd = tracker.getByEntityId(tame.getUUID());
-            if (pd != null) {
-                pd.updateEntityData(world.getServer(), tame);
-            }
-        }
     }
 }

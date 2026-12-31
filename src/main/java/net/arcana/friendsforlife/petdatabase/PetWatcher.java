@@ -8,9 +8,11 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 
 import java.util.*;
+import java.util.stream.Collectors;
 
 public class PetWatcher {
     private static int tickCounter = 0;
@@ -26,7 +28,8 @@ public class PetWatcher {
 
         PetTracker tracker = PetTracker.get(server);
 
-        List<PetTrackerUpdatePacket.Entry> updatedPets = tracker.getTrackedMap().values().stream()
+        // By owner: players are only told about their own pets
+        Map<UUID, List<PetTrackerUpdatePacket.Entry>> updatedPets = tracker.getTrackedMap().values().stream()
                 .filter((petData) -> {
                     UUID petUuid = petData.uuid;
 
@@ -58,18 +61,19 @@ public class PetWatcher {
 
                     return petChanged;
                 })
-                .map(pd -> {
+                .collect(Collectors.groupingBy(pd -> pd.ownerUuid, Collectors.mapping(pd -> {
                     Component customName = Objects.requireNonNull(pd.getEntity(server).join().entity()).getCustomName();
                     String name = customName != null ? CompatComponent.toJson(customName) : "";
 
                     return new PetTrackerUpdatePacket.Entry(pd.uuid, name, pd.position);
-                })
-                .toList();
+                }, Collectors.toList())));
 
-
-        if (!updatedPets.isEmpty()) {
-            Net.CHANNEL.serverHandle(server).send(new PetTrackerUpdatePacket(updatedPets));
-        }
+        updatedPets.forEach((ownerUuid, pets) -> {
+            ServerPlayer owner = server.getPlayerList().getPlayer(ownerUuid);
+            if (owner != null) {
+                Net.CHANNEL.serverHandle(owner).send(new PetTrackerUpdatePacket(pets));
+            }
+        });
         tracker.setDirty();
     }
 }

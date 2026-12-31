@@ -1,0 +1,9 @@
+{
+  "getting_started.mdx": { "name": "Getting started", "icon": "Rocket" },
+  "items.mdx": { "name": "Items", "icon": "Package" },
+  "modes_and_homes.mdx": { "name": "Modes and homes", "icon": "House" },
+  "managing_pets.mdx": { "name": "Managing pets", "icon": "BookOpen" },
+  "supported_pets.mdx": { "name": "Supported pets", "icon": "PawPrint" },
+  "server_admin.mdx": { "name": "Commands, config and data packs", "icon": "Settings" },
+  "troubleshooting.mdx": { "name": "Troubleshooting", "icon": "CircleQuestionMark" }
+}

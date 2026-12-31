@@ -1,5 +1,8 @@
 package net.arcana.friendsforlife.items;
 
+import net.arcana.friendsforlife.Tags;
+
+import net.arcana.friendsforlife.util.CompatComponent;
 import net.arcana.friendsforlife.RaycastHelper;
 import net.arcana.friendsforlife.util.CompatItemStack;
 import net.minecraft.core.HolderLookup;
@@ -90,7 +93,7 @@ public class CollarItem extends Item {
                     nbt.remove("HomeDim");
                     //?}
 
-                    player.displayClientMessage(Component.translatable("message.friendsforlife.home_unset"), true);
+                    CompatComponent.showOverlay(player, Component.translatable("message.friendsforlife.home_unset"));
                 } else {
                     if (pos == null) {
                         pos = player.blockPosition();
@@ -98,11 +101,11 @@ public class CollarItem extends Item {
 
                     //? if >=1.21 {
                     /*stack.set(Components.HOME_POS, pos.asLong());
-                    stack.set(Components.HOME_DIM, dim.location().toString());
+                    stack.set(Components.HOME_DIM, CompatResourceLocation.ofKey(dim).toString());
                     *///?} else {
 
                     nbt.putLong("HomePos", pos.asLong());
-                    nbt.putString("HomeDim", dim.location().toString());
+                    nbt.putString("HomeDim", CompatResourceLocation.ofKey(dim).toString());
 
                     stack = CompatItemStack.setTag(stack, nbt);
                     //?}
@@ -110,7 +113,7 @@ public class CollarItem extends Item {
 
                     player.getInventory().setChanged();
 
-                    player.displayClientMessage(Component.translatable("message.friendsforlife.home_set"), true);
+                    CompatComponent.showOverlay(player, Component.translatable("message.friendsforlife.home_set"));
                 }
 
             }
@@ -120,6 +123,10 @@ public class CollarItem extends Item {
     }
 
     public InteractionResult applyCollar(ItemStack item, ServerPlayer user, Entity entity) {
+        if (Tags.isUncollarable(entity)) {
+            CompatComponent.showOverlay(user, Component.translatable("message.friendsforlife.uncollarable", entity.getName()));
+            return InteractionResult.FAIL;
+        }
         var tracker = PetTracker.get(user.level().getServer());
         // tell server to track the pet
         PetData pd = tracker.addPet(entity, user, item, Instant.now().toEpochMilli());

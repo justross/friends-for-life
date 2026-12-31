@@ -1,6 +1,7 @@
 package net.arcana.friendsforlife.petdatabase;
 
 import net.arcana.friendsforlife.*;
+import net.arcana.friendsforlife.accessors.HappyGhastDecorator;
 import net.arcana.friendsforlife.accessors.ShoulderAccessor;
 import net.arcana.friendsforlife.accessors.TrackableEntityDecorator;
 import net.arcana.friendsforlife.homeblock.HomeBlock.HomeEntry;
@@ -15,16 +16,21 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.world.entity.*;
+import net.minecraft.world.entity.ai.navigation.WaterBoundPathNavigation;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
@@ -62,7 +68,8 @@ public class PetData {
     public final UUID uuid;
 
     /**
-     * Represents the last known entity of the pet
+     * Represents the last known entity of the pet. Summoning keeps it (see {@link #recreateEntity}): resource packs
+     * that give mobs random skins (OptiFine, Entity Texture Features) pick the skin from the entity's UUID.
      */
     @Nullable
     public UUID entityUuid;
@@ -75,8 +82,8 @@ public class PetData {
     public static final String GENERATION_KEY = "FriendsForLifeGeneration";
     public BlockPos position;
     public CompoundTag collar;
-    public final UUID ownerUuid;
-    public final String OwnerName;
+    public UUID ownerUuid; // changed only by a transfer (PetManagement)
+    public String OwnerName;
     public BlockPos homePosition;
     public FollowMode mode;
     /**
@@ -102,6 +109,9 @@ public class PetData {
         assert this.entityData != null;
         EntityType<?> type = getEntityType();
 
+        //? if >=26.1 {
+        /*return type == null || !type.builtInRegistryHolder().is(Tags.PET_ALWAYS_PASSIVE);
+        *///?} else
         return type == null || !type.is(Tags.PET_ALWAYS_PASSIVE);
     }
 
@@ -159,12 +169,13 @@ public class PetData {
         return this.mode;
     }
 
+    /** Also for unloaded pets: the mode is kept here, and the load handler applies it when the pet loads */
     public FollowMode trySetMode(FollowMode mode, MinecraftServer server) {
-        var pdh = getEntity(server).join();
-        if (pdh.entity() != null) {
-            mode = trySetMode(mode, pdh.entity());
+        FollowMode result = trySetMode(mode, getEntity(server).join().entity());
+        if (server != null) {
+            PetTracker.get(server).setDirty();
         }
-        return mode;
+        return result;
     }
 
     public List<FollowMode> getModes() {
@@ -242,16 +253,22 @@ public class PetData {
     }
 
     public Entry toEntry() {
+        CompoundTag nbt = this.getEntityData();
+        if (nbt != null && !nbt.contains("Owner")) {
+            // The roster reads the owner from here, and a happy ghast's own data has none
+            nbt = nbt.copy();
+            CompatNbt.putUUID(nbt, "Owner", ownerUuid);
+        }
         return Entry.of(
                 this.uuid,
                 getEntityTypeId(),
-                this.getEntityData(),
+                nbt,
                 this.position.toShortString(),
                 this.homePosition != null ? this.homePosition.asLong() : 0L,
                 //? if <1.21 {
-                this.homeDimension != null ? this.homeDimension.location().toString() : "",
+                this.homeDimension != null ? CompatResourceLocation.ofKey(this.homeDimension).toString() : "",
                  //?} else {
-                /*this.homeDimension != null ? this.homeDimension.location().toString() : "",
+                /*this.homeDimension != null ? CompatResourceLocation.ofKey(this.homeDimension).toString() : "",
                 *///?}
                 this.isDowned,
                 this.mode,
@@ -281,7 +298,7 @@ public class PetData {
         tag.putLong("tameDate", tameTimestamp);
 
         tag.putLong("homePos", homePosition != null ? homePosition.asLong() : 0L);
-        tag.putString("homeDim", homeDimension != null ? homeDimension.location().toString() : "");
+        tag.putString("homeDim", homeDimension != null ? CompatResourceLocation.ofKey(homeDimension).toString() : "");
 
         tag.put("EntityData", entityData);
 
@@ -397,9 +414,9 @@ public class PetData {
 
         for (ServerLevel world : server.getAllLevels()) {
             for (Entity entity : world.getAllEntities()) {
-                if (entity instanceof OwnableEntity ownable && ownable instanceof TrackableEntityDecorator data) {
+                if (entity instanceof TrackableEntityDecorator data) {
                     if (data.friendsforlife_getUuid().equals(uuid)) {
-                        return CompletableFuture.completedFuture(new PetEntityHandle((Entity) ownable, null));
+                        return CompletableFuture.completedFuture(new PetEntityHandle(entity, null));
                     }
                 }
             }
@@ -426,6 +443,8 @@ public class PetData {
 
 
     public LivingEntity recreateEntity(MinecraftServer server, ResourceKey<Level> worldKey, int x, int y, int z, Entity entity) {
+        //? if <1.21
+        net.arcana.friendsforlife.compat.HamsterCompat.closeInventory(server, entity);
         updateEntityData(server, entity); // rebuild from its current state, not the last snapshot
         entity.discard();
         return recreateEntity(server, worldKey, x, y, z, false);
@@ -433,6 +452,57 @@ public class PetData {
 
     public LivingEntity recreateEntity(MinecraftServer server, ResourceKey<Level> worldKey, int x, int y, int z) {
         return recreateEntity(server, worldKey, x, y, z, true);
+    }
+
+    /**
+     * Whether the pet can't be summoned or sent home right now, telling its owner so: because it's being ridden, or
+     * a player is standing on it (a happy ghast). They would fall, which can kill them on a pet that flies.
+     * Every summon checks this ({@link #recreateEntity}).
+     */
+    public boolean refuseSummon(MinecraftServer server) {
+        Entity current = getEntity(server).join().entity();
+        if (current == null) return false;
+        boolean ridden = current.isVehicle();
+        if (!ridden && !hasPlayerOnTop(current)) return false;
+        ServerPlayer owner = server.getPlayerList().getPlayer(ownerUuid);
+        if (owner != null) {
+            CompatComponent.showOverlay(owner, Component.translatable(
+                    ridden ? "message.friendsforlife.being_ridden" : "message.friendsforlife.being_stood_on", current.getName()));
+        }
+        return true;
+    }
+
+    /** Whether a player is standing on a happy ghast, or jumping on it: up to half its height above its top */
+    private static boolean hasPlayerOnTop(Entity entity) {
+        if (!(entity instanceof HappyGhastDecorator)) return false;
+        AABB box = entity.getBoundingBox();
+        AABB above = new AABB(box.minX, box.maxY - 1.0E-5, box.minZ, box.maxX, box.maxY + box.getYsize() / 2, box.maxZ);
+        return !entity.level().getEntitiesOfClass(Player.class, above, player -> !player.isSpectator()).isEmpty();
+    }
+
+    /**
+     * Like {@link #refuseSummon(MinecraftServer)}, and also refuses, telling the owner, if the pet lives in water and
+     * there's none near the place it's summoned or sent to. On land a nautilus can't move, and dries out if it isn't invulnerable.
+     */
+    public boolean refuseSummon(MinecraftServer server, ResourceKey<Level> worldKey, BlockPos pos) {
+        if (refuseSummon(server)) return true;
+        ServerLevel level = server.getLevel(worldKey);
+        EntityType<?> type = getEntityType();
+        if (level == null || type == null) return false; // recreateEntity reports these
+        Entity entity = CompatNbt.createEntity(type, level);
+        if (!livesInWater(entity) || findWater(level, entity, pos) != null) return false;
+        ServerPlayer owner = server.getPlayerList().getPlayer(ownerUuid);
+        if (owner != null) {
+            String name = CompatNbt.getCustomName(entityData);
+            CompatComponent.showOverlay(owner, Component.translatable("message.friendsforlife.needs_water",
+                    name != null ? Component.literal(name) : type.getDescription()));
+        }
+        return true;
+    }
+
+    /** Whether the mob can only move in water, e.g. a nautilus (not an axolotl or a turtle) */
+    private static boolean livesInWater(@Nullable Entity entity) {
+        return entity instanceof Mob mob && mob.getNavigation() instanceof WaterBoundPathNavigation;
     }
 
     /**
@@ -455,21 +525,21 @@ public class PetData {
             Init.LOGGER.error("Can't recreate pet {}: unknown entity type '{}'", uuid, typeId);
             return null;
         }
-        UUID oldUuid = entityUuid;
-
+        if (deleteEntity && refuseSummon(server, worldKey, new BlockPos(x, y, z))) {
+            return null;
+        }
         // Discard entity if it exists
         if (deleteEntity) {
             Entity current = getEntity(server).join().entity();
             if (current != null) {
+                //? if <1.21
+                net.arcana.friendsforlife.compat.HamsterCompat.closeInventory(server, current);
                 // Rebuild from its current state, not the last snapshot (which only updates on unload or rename),
                 // or e.g. armor sheared off since then would come back
                 updateEntityData(server, current);
                 current.discard();
-            } else if (oldUuid != null) {
-                // Not needed since the summon count (see generation), which also catches copies whose entity UUID
-                // changed; kept as a fallback
-                PetTracker.get(server).getRecreatedEntityMap().add(oldUuid);
             }
+            // A copy that isn't loaded is left to the summon count (see generation): it's removed when it loads
         }
 
         Entity entity = CompatNbt.createEntity(type, server.getLevel(worldKey));
@@ -501,7 +571,14 @@ public class PetData {
         CompoundTag nbtCopy = entityData.copy();
         nbtCopy.putString("id", typeId);
 
-        entityUuid = UUID.randomUUID();
+        // The pet keeps its entity UUID, or a resource pack's random skins would give it a different look after every
+        // summon. Its previous copy is gone by now, or isn't loaded: that one is given another UUID when it loads
+        // (PersistentEntitySectionManagerMixin) and then removed for its lower summon count.
+        if (entityUuid == null) {
+            entityUuid = UUID.randomUUID();
+        }
+        // The UUID may be listed by a version that changed it on every summon, or when the pet was untracked
+        PetTracker.get(server).getRecreatedEntityMap().remove(entityUuid);
         CompatNbt.putUUID(nbtCopy, "UUID", entityUuid);
         // Every copy saved before this summon now has a lower count and is removed when it loads
         generation++;
@@ -527,19 +604,50 @@ public class PetData {
         nbtCopy.remove("SleepingZ");
         nbtCopy.remove("Brain");
         nbtCopy.remove("Pose");
+        // Where the mob was staying around (1.21.6+), e.g. a happy ghast: it stays around its new place instead
+        nbtCopy.remove("home_pos");
+        nbtCopy.remove("home_radius");
 
         if (CompatNbt.getFloat(nbtCopy, "Health") <= 0) {
             nbtCopy.putFloat("Health", livingEntity.getMaxHealth());
         }
 
-        CompatNbt.loadEntity(entity, nbtCopy);
+        //? if <1.21 {
+        CompatNbt.loadEntity(entity, net.arcana.friendsforlife.compat.HamsterCompat.withoutDuplicateItems(typeId, nbtCopy));
+        //?} else
+        /*CompatNbt.loadEntity(entity, nbtCopy);*/
         entityData = nbtCopy;
 
-        entity.setPos(x, y, z);
+        ServerLevel level = Objects.requireNonNull(server.getLevel(worldKey));
+        double centered = 0;
+        if (livesInWater(entity)) {
+            // Null only for a downed pet, which has to go home even if there's no water
+            BlockPos water = findWater(level, entity, new BlockPos(x, y, z));
+            if (water != null) {
+                x = water.getX();
+                y = water.getY();
+                z = water.getZ();
+                centered = 0.5; // in the middle of the block, so it fits in water that's one block wide
+            }
+        }
+        entity.setPos(x + centered, y, z + centered);
+        if (entity instanceof HappyGhastDecorator) {
+            BlockPos room = findRoom(level, entity, new BlockPos(x, y, z));
+            x = room.getX();
+            y = room.getY();
+            z = room.getZ();
+            entity.setPos(x, y, z);
+        }
+        if (!level.addFreshEntity(entity)) {
+            // Something loaded still has the pet's UUID: better a pet with another skin than no pet
+            Init.LOGGER.warn("Pet {} couldn't keep its entity UUID {}; summoning it with a new one", uuid, entityUuid);
+            entityUuid = UUID.randomUUID();
+            entity.setUUID(entityUuid);
+            CompatNbt.putUUID(entityData, "UUID", entityUuid);
+            level.addFreshEntity(entity);
+        }
 
-        Objects.requireNonNull(server.getLevel(worldKey)).addFreshEntity(entity);
-
-        CompatNbt.moveTo(entity, x, y, z, entity.getYRot(), entity.getXRot());
+        CompatNbt.moveTo(entity, x + centered, y, z + centered, entity.getYRot(), entity.getXRot());
 
         if (hasLeash) {
             ItemEntity leash = new ItemEntity(
@@ -553,6 +661,48 @@ public class PetData {
         }
 
         return livingEntity;
+    }
+
+    /** How far from where it's summoned a pet that lives in water may appear, to be in water */
+    private static final int WATER_REACH = 8;
+
+    /** The nearest water to {@code pos} that the entity fits in (at the middle of the block), or null */
+    @Nullable
+    private static BlockPos findWater(ServerLevel level, Entity entity, BlockPos pos) {
+        List<BlockPos> spots = new ArrayList<>();
+        for (BlockPos spot : BlockPos.betweenClosed(pos.offset(-WATER_REACH, -WATER_REACH, -WATER_REACH),
+                pos.offset(WATER_REACH, WATER_REACH, WATER_REACH))) {
+            if (level.getFluidState(spot).is(FluidTags.WATER)) spots.add(spot.immutable());
+        }
+        spots.sort(Comparator.comparingDouble(pos::distSqr));
+        for (BlockPos spot : spots) {
+            AABB box = entity.getBoundingBox().move(spot.getX() + 0.5 - entity.getX(), spot.getY() - entity.getY(),
+                    spot.getZ() + 0.5 - entity.getZ());
+            if (level.noCollision(entity, box)) return spot;
+        }
+        return null;
+    }
+
+    /**
+     * The nearest place to {@code pos} where the entity fits without touching blocks or players. For happy ghasts,
+     * which are 4 blocks wide: at the spot a player summons to, they'd be around the player or stuck in a wall.
+     *
+     * @return {@code pos} itself if there's no room nearby
+     */
+    private static BlockPos findRoom(ServerLevel level, Entity entity, BlockPos pos) {
+        int reach = (int) Math.ceil(entity.getBbWidth()) + 1;
+        List<BlockPos> spots = new ArrayList<>();
+        for (BlockPos spot : BlockPos.betweenClosed(pos.offset(-reach, 0, -reach), pos.offset(reach, reach, reach))) {
+            spots.add(spot.immutable());
+        }
+        spots.sort(Comparator.comparingDouble(pos::distSqr));
+        for (BlockPos spot : spots) {
+            AABB box = entity.getBoundingBox().move(spot.getX() - pos.getX(), spot.getY() - pos.getY(), spot.getZ() - pos.getZ());
+            if (level.noCollision(entity, box) && level.getEntitiesOfClass(Player.class, box).isEmpty()) {
+                return spot;
+            }
+        }
+        return pos;
     }
 
     /**
@@ -580,7 +730,7 @@ public class PetData {
         OcarinaRegistry.get(server).unregisterAllForPet(this.uuid, server);
         var peh = getEntity(server).join();
         if (peh.entity() != null) {
-            TameableWanderHelper.stopWandering(peh.entity());
+            EventHandler.endCollarStates(peh.entity());
             peh.entity().setInvulnerable(false);
         } else {
             Init.LOGGER.warn("Unable to find entity for removed pet");

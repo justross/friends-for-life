@@ -1,5 +1,6 @@
 package net.arcana.friendsforlife.client;
 
+import net.arcana.friendsforlife.util.CompatComponent;
 import net.arcana.friendsforlife.Init;
 import net.arcana.friendsforlife.Net;
 import net.arcana.friendsforlife.client.homeblock.HomeBlockUpdateEvents;
@@ -107,6 +108,14 @@ public class ClientNet {
         });
 
         // Pet missing message from server
+        Net.CHANNEL.registerClientbound(OnlinePlayersPacket.class, (packet, access) -> {
+            List<ClientOnlinePlayers.Player> online = new ArrayList<>();
+            for (int i = 0; i < Math.min(packet.ids().size(), packet.names().size()); i++) {
+                online.add(new ClientOnlinePlayers.Player(packet.ids().get(i), packet.names().get(i)));
+            }
+            access.runtime().execute(() -> ClientOnlinePlayers.set(online));
+        });
+
         Net.CHANNEL.registerClientbound(PetMissingMessagePacket.class, (message, access) -> {
             access.runtime().execute(() -> {
                 var pet = ClientPetList.getPet(message.uuid());
@@ -115,7 +124,7 @@ public class ClientNet {
                     return;
                 }
                 var petName = ClientPetList.getPet(message.uuid()).getName();
-                access.player().displayClientMessage(Component.translatable("message.friendsforlife.pet_missing", petName), true);
+                CompatComponent.showOverlay(access.player(), Component.translatable("message.friendsforlife.pet_missing", petName));
             });
         });
     }

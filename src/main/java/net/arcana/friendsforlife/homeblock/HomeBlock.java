@@ -81,7 +81,7 @@ public class HomeBlock extends SavedData {
             tag.putInt("x", pos.getX());
             tag.putInt("y", pos.getY());
             tag.putInt("z", pos.getZ());
-            tag.putString("dimension", dim.location().toString());
+            tag.putString("dimension", CompatResourceLocation.ofKey(dim).toString());
             homes.put(e.getKey().toString(), tag);
         }
         nbt.put("Homes", homes);
@@ -91,7 +91,7 @@ public class HomeBlock extends SavedData {
     public void setHome(ServerPlayer player, BlockPos pos, ResourceKey<Level> dim) {
         playerHomes.put(player.getUUID(), new HomeEntry(pos, dim));
 
-        Net.CHANNEL.serverHandle(player).send(new HomeUpdatePacket(pos, dim.location()));
+        Net.CHANNEL.serverHandle(player).send(new HomeUpdatePacket(pos, CompatResourceLocation.ofKey(dim)));
 
         setDirty();
     }

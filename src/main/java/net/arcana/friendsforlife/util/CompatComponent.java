@@ -9,15 +9,36 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.network.chat.Component;
 //? if >=1.21 {
-/*import net.minecraft.network.chat.ComponentSerialization;
+/*import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.ComponentSerialization;
 *///?}
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.entity.player.Player;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Objects;
 
 public class CompatComponent {
+    /** Shows a message above the player's hotbar (displayClientMessage(message, true) until 26.1) */
+    public static void showOverlay(Player player, Component message) {
+        //? if >=26.1 {
+        /*player.sendOverlayMessage(message);
+        *///?} else
+        player.displayClientMessage(message, true);
+    }
+
+    //? if >=1.21 {
+    /*private static HolderLookup.Provider builtIn;
+
+    /^* Registries known without a server (a client on a dedicated server): enough for plain and translatable text ^/
+    private static HolderLookup.Provider builtInRegistries() {
+        if (builtIn == null) builtIn = RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY);
+        return builtIn;
+    }
+    *///?}
+
     /**
      * Version-neutral Component deserialization from JSON string
      */
@@ -28,7 +49,7 @@ public class CompatComponent {
         *///?} else if >=1.21 {
         /*if (provider == null) {
             MinecraftServer server = ServerContext.getServer();
-            provider = server.registryAccess();
+            provider = server != null ? server.registryAccess() : builtInRegistries();
         }
         return string == null ? null : Component.Serializer.fromJson(string, provider);
         *///?} else {
@@ -45,7 +66,7 @@ public class CompatComponent {
         *///?} else if >=1.21 {
         /*if (provider == null) {
             MinecraftServer server = ServerContext.getServer();
-            provider = server.registryAccess();
+            provider = server != null ? server.registryAccess() : builtInRegistries();
         }
         return Component.Serializer.toJson(component, provider);
         *///?} else {

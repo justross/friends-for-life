@@ -1,0 +1,12 @@
+{
+  "required": false,
+  "package": "net.arcana.friendsforlife.compat.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": [
+    "AddonPetsMixin",
+    "VanillaBackportGhastMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

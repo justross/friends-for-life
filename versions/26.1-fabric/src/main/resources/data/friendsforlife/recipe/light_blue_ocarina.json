@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "   ",
+    "TTT",
+    "   "
+  ],
+  "key": {
+    "T": "minecraft:light_blue_terracotta"
+  },
+  "result": {
+    "count": 1,
+    "id": "friendsforlife:light_blue_ocarina"
+  }
+}

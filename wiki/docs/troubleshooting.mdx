@@ -1,0 +1,49 @@
+# Troubleshooting
+
+## I can't put a collar on my pet
+
+- Check that you're the one who tamed it. Only the owner can collar a pet.
+- If other animals are in the way, use the [Collar Pet key]($items#collar-pet-key).
+- For a Happy Ghast, you need to [harness it yourself]($supported_pets#happy-ghasts) first.
+- If it says the mob can't wear a collar, the mod, your modpack or your server has blocked that mob.
+
+## My pet won't come when I call it
+
+- **"is being ridden" or "Someone is standing on":** someone has to get off it first.
+- **"needs water nearby":** Nautiluses can only go where there's water within 8 blocks.
+- **"is unable to come":** the pet is downed. Wait for it to recover, which takes 60 seconds by default.
+- **Nothing happens:** check that the Ocarina shows the pet's name. If it doesn't, sneak and right-click the pet with it to bind it. You can also summon the pet from the roster.
+
+## My pet died. Is it gone?
+
+No, not if it was collared. A collared pet stays in the roster even if something does kill it, such as the void. Summon it to get it back.
+
+## My pet doesn't fight
+
+New pets are Companions, which don't fight. Switch it to [Guardian mode]($modes_and_homes#modes) in the roster. Parrots and Happy Ghasts can't be Guardians.
+
+## My pet doesn't follow me
+
+It may still be wandering around its home. Summon it, or tell it to sit and then stand up.
+
+## The Release or Transfer button doesn't work
+
+The pet has to be near you and not downed, so summon it first. To transfer it, also pick a player. Both buttons have to be held down, not just clicked.
+
+## My pet turned into a pig
+
+This was a bug in version 1.3, fixed in 1.4.0. Pets that hadn't turned into pigs yet are repaired automatically. Those that already had can't be recovered, so they're removed from the roster along with the leftover pig.
+
+## What happens if I remove the mod?
+
+Your pets stay as ordinary tamed animals, and are no longer invulnerable. If you last played with version 1.3, update to 1.4.0 or newer and load your pets before you remove the mod.
+
+If you've already removed it and a pet is still invulnerable, run this command with the pet as the target:
+
+```
+/data merge entity <pet> {Invulnerable:0b}
+```
+
+## Something else is wrong
+
+Report it on the [issue tracker](https://github.com/justross/friends-for-life/issues). Include your Minecraft version, your loader, the mod's version and your log.

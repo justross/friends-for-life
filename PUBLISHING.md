@@ -26,6 +26,9 @@ that isn't the active Stonecutter version produces an empty jar.
    `secrets.properties` is in `.gitignore`, so it never gets committed. (The `MODRINTH_TOKEN` /
    `CURSEFORGE_TOKEN` environment variables also work, e.g. for CI; the file takes priority.)
 
+`curseforge.api_key` in the same file isn't needed for publishing. It's a CurseForge API key (from
+https://console.curseforge.com) that `./gradlew "Run FFL Homestead"` downloads the Homestead modpack with.
+
 ## Releasing
 
 1. Bump `releaseVersion` at the top of `build.gradle.kts`.

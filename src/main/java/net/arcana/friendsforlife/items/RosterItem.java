@@ -1,5 +1,6 @@
 package net.arcana.friendsforlife.items;
 
+import net.arcana.friendsforlife.util.CompatComponent;
 import net.arcana.friendsforlife.RaycastHelper;
 import net.arcana.friendsforlife.client.ClientActions;
 import net.arcana.friendsforlife.client.util.KeyHelper;
@@ -57,7 +58,7 @@ public class RosterItem extends Item {
 
                 HomeBlock.get(world.getServer()).setHome((ServerPlayer) player, pos, dim);
 
-                player.displayClientMessage(Component.translatable("message.friendsforlife.default_home_set"), true);
+                CompatComponent.showOverlay(player, Component.translatable("message.friendsforlife.default_home_set"));
             }
         }
         return true;

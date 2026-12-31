@@ -1,0 +1,11 @@
+{
+  "required": true,
+  "package": "net.arcana.friendsforlife.mixin.happyghast",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": [
+    "HappyGhastMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

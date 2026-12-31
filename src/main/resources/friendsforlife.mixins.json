@@ -9,11 +9,13 @@
     "HorseInventoryMenuMixin",
     "LivingEntityMixin",
     "MobEntityMixin",
+    "TargetingConditionsMixin",
     "PlayerEntityMixin",
     "FollowOwnerGoalMixin",
     "WanderAroundGoalMixin",
     "ServerPlayerEntityMixin",
     "EntityMixin",
+    "PersistentEntitySectionManagerMixin",
     "AbstractHorseInvoker",
     "LlamaInvoker"
   ],

@@ -1,0 +1,48 @@
+# Modes and homes
+
+## Modes
+
+A collared pet is in one of two modes. Every pet starts as a Companion. To change the mode, use the mode button next to the pet in the roster.
+
+| | Companion | Guardian |
+|---|---|---|
+| Fights | No | Yes, like any tamed pet |
+| Takes damage | No, except from creative players, the void and `/kill` | Yes |
+| When its health runs out | - | It's downed instead of dying |
+
+If you change the mode of a pet that isn't loaded, it takes effect when the pet next loads.
+
+Some pets can only be Companions, and have no mode button. See [Supported pets]($supported_pets).
+
+### Downed pets
+
+When a Guardian would die, it retreats to its home at full health. It stays there without moving, and can't be summoned until it recovers. This takes 60 seconds by default, and servers can [change it]($server_admin#config).
+
+An attack by a player in creative mode can still kill a Guardian.
+
+## Homes
+
+When you send a pet home, it goes to the first of these that exists:
+
+1. The pet's own home, saved in its collar when you put it on
+2. Your default home, set with the Pet Roster
+3. Your respawn point
+4. The world spawn
+
+Homes can be in any dimension.
+
+### At home
+
+Wolves, cats, parrots and other animals that follow their owner wander within about 10 blocks of their home, instead of coming back to you. They keep doing so until you summon them or tell them to sit. After sitting, they follow you again when they stand up.
+
+Horses and their relatives, as well as Happy Ghasts, are moved to their home and then act as they normally do.
+
+### Changing a pet's home
+
+A pet's own home comes from its collar, so you change it there:
+
+1. Sneak and right-click the pet with an empty hand, or use the [Collar Pet key]($items#collar-pet-key), to take its collar off.
+2. Sneak and right-click the new home block with the collar.
+3. Put the collar back on.
+
+Taking the collar off also unbinds the pet's ocarinas and puts it back in Companion mode, so set those up again afterwards.

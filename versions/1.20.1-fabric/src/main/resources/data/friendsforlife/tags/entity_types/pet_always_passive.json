@@ -1,6 +1,22 @@
 {
   "replace": false,
   "values": [
-    "minecraft:parrot"
+    "minecraft:parrot",
+    {
+      "id": "minecraft:happy_ghast",
+      "required": false
+    },
+    {
+      "id": "clutter:mossbloom",
+      "required": false
+    },
+    {
+      "id": "wildernature:minisheep",
+      "required": false
+    },
+    {
+      "id": "ribbits:ribbit",
+      "required": false
+    }
   ]
 }

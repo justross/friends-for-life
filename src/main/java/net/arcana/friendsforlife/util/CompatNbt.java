@@ -216,8 +216,15 @@ public final class CompatNbt {
                 .map(Component::getString)
                 .orElse(null);
         *///?} else {
-        MutableComponent parsed = CompatComponent.fromJson(tag.getString("CustomName"));
-        return parsed != null ? parsed.getString() : null;
+        String json = tag.getString("CustomName");
+        try {
+            MutableComponent parsed = CompatComponent.fromJson(json);
+            return parsed != null ? parsed.getString() : null;
+        } catch (RuntimeException e) {
+            // Not valid JSON: some mods (e.g. Cozy's Improved Wolves) save plain text names, which crashed the roster.
+            // Show the text as it is, as vanilla does for names it can't read.
+            return json.isBlank() ? null : json;
+        }
         //?}
     }
 

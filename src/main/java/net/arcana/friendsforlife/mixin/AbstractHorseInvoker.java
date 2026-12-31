@@ -1,6 +1,10 @@
 package net.arcana.friendsforlife.mixin;
 
+//? if >=26.1 {
+/*import net.minecraft.world.entity.animal.equine.AbstractHorse;
+*///?} else {
 import net.minecraft.world.entity.animal.horse.AbstractHorse;
+//?}
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Invoker;
 

@@ -1,12 +1,18 @@
 package net.arcana.friendsforlife.client;
 
+import net.arcana.friendsforlife.accessors.HappyGhastDecorator;
 import net.arcana.friendsforlife.mixin.AbstractHorseInvoker;
 import net.arcana.friendsforlife.util.CompatNbt;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.entity.Entity;
 import io.wispforest.owo.ui.component.EntityComponent;
+//? if >=26.1 {
+/*import net.minecraft.world.entity.animal.equine.AbstractHorse;
+import net.minecraft.world.entity.animal.equine.AbstractChestedHorse;
+*///?} else {
 import net.minecraft.world.entity.animal.horse.AbstractHorse;
 import net.minecraft.world.entity.animal.horse.AbstractChestedHorse;
+//?}
 //? if <1.21 {
 import net.minecraft.world.entity.animal.horse.Llama;
 import net.arcana.friendsforlife.mixin.LlamaInvoker;
@@ -36,10 +42,24 @@ public final class RosterPreview {
 
     /**
      * Lowers horses, including skeleton and zombie horses, so their head isn't cut off. Not donkeys, mules or llamas
-     * (chested horses) or camels, which fit as they are.
+     * (chested horses) or camels, which fit as they are. Happy ghasts are shrunk and raised instead: their tentacles
+     * hang below their hitbox by about half its height.
      */
     public static void fitInBox(EntityComponent<?> box) {
         Entity entity = box.entity();
+        if (entity instanceof HappyGhastDecorator) {
+            // Fits what's from half a height below the hitbox to its top into the space of the hitbox
+            float raise = entity.getBbHeight() / 3f;
+            //? if >=1.21.10 {
+            /*box.transform(matrix -> matrix.translate(0, raise, 0).scale(2 / 3f));
+            *///?} else {
+            box.transform(poseStack -> {
+                poseStack.translate(0, raise, 0);
+                poseStack.scale(2 / 3f, 2 / 3f, 2 / 3f);
+            });
+            //?}
+            return;
+        }
         if (!(entity instanceof AbstractHorse) || entity instanceof AbstractChestedHorse
                 || entity instanceof net.minecraft.world.entity.animal.camel.Camel) return;
         // Applied after owo scales and centers the entity, in the entity's units (negative y is down on all versions)

@@ -1,0 +1,15 @@
+{
+  "texture": "friendsforlife:textures/gui/text_button.png",
+  "texture_width": 42,
+  "texture_height": 63,
+  "v": 42,
+  "repeat": false,
+  "corner_patch_size": {
+    "width": 3,
+    "height": 3
+  },
+  "center_patch_size": {
+    "width": 36,
+    "height": 15
+  }
+}

@@ -6,6 +6,7 @@ import net.arcana.friendsforlife.SelfTestHook;
 import net.arcana.friendsforlife.Commands;
 import net.arcana.friendsforlife.EventHandler;
 import net.arcana.friendsforlife.Init;
+import net.arcana.friendsforlife.Net;
 import net.arcana.friendsforlife.TaskScheduler;
 import net.arcana.friendsforlife.accessors.TrackableEntityDecorator;
 import net.arcana.friendsforlife.petdatabase.PetData;
@@ -13,6 +14,7 @@ import net.arcana.friendsforlife.petdatabase.PetTracker;
 import net.arcana.friendsforlife.petdatabase.PetWatcher;
 import net.arcana.friendsforlife.util.ServerContext;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
@@ -24,6 +26,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.EntityInteract;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -45,6 +48,12 @@ public class CommonBusHandler {
             event.setCanceled(true);
             event.setCancellationResult(result);
         }
+    }
+
+    // Before any other mod's listener can handle the click
+    @SubscribeEvent(priority = net.neoforged.bus.api.EventPriority.HIGHEST)
+    public static void onEntityInteractFirst(EntityInteract event) {
+        net.arcana.friendsforlife.pets.HappyGhastKind.watchClick(event.getEntity(), event.getTarget(), event.getItemStack());
     }
 
     // Helper to provide server context for classes
@@ -77,6 +86,17 @@ public class CommonBusHandler {
         var entity = event.getEntity();
         var world = event.getLevel();
         EventHandler.handleEntityUnload(entity, world);
+    }
+
+    // Who's online, for the roster's Manage page
+    @SubscribeEvent
+    public static void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) Net.sendOnlinePlayers(player.level().getServer(), player, null);
+    }
+
+    @SubscribeEvent
+    public static void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) Net.sendOnlinePlayers(player.level().getServer(), null, player);
     }
 
     @SubscribeEvent

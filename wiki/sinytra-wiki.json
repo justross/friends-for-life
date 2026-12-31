@@ -1,0 +1,10 @@
+{
+  "schema": "1",
+  "id": "friends-for-life",
+  "modid": "friendsforlife",
+  "platforms": {
+    "modrinth": "friends-for-life",
+    "curseforge": "1388097"
+  },
+  "owners": ["justross"]
+}

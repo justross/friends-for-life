@@ -45,14 +45,14 @@ public abstract class WanderAroundGoalMixin {
                     home = petHbh;
                 } else {
                     HomeBlock homes = HomeBlock.get((MinecraftServer) server);
+                    // Not getOwner(): that's null while the owner is offline
                     //? if >=1.21.10 {
-                    /*var ownerUuid = pet.getOwner().getUUID();
+                    /*var owner = pet.getOwnerReference();
+                    var ownerUuid = owner != null ? owner.getUUID() : null;
                     *///?} else {
-                    
-                   var ownerUuid = pet.getOwnerUUID();
-                     
+                    var ownerUuid = pet.getOwnerUUID();
                     //?}
-                    home = homes.getHome(server, ownerUuid);
+                    home = ownerUuid != null ? homes.getHome(server, ownerUuid) : null;
                 }
 
                 if (home != null) {

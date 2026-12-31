@@ -2,6 +2,7 @@ package net.arcana.friendsforlife.petdatabase;
 
 import io.netty.buffer.Unpooled;
 import net.arcana.friendsforlife.Init;
+import net.arcana.friendsforlife.PetManagement;
 import net.arcana.friendsforlife.Net;
 import net.arcana.friendsforlife.packets.PetListPacket;
 import net.arcana.friendsforlife.util.CompatComponent;
@@ -30,39 +31,50 @@ import java.util.*;
 public class PetTracker extends SavedData {
     private final Map<UUID, PetData> tracked = new HashMap<>();
     private final Set<UUID> recreated = new HashSet<>(); // Entities that have been recreated and must be removed
+    /**
+     * Untracked pets' summon counts, by tracking UUID: a copy of the pet with a lower count (saved before its last
+     * summon) is still removed when it loads. Without the pet's record nothing else would tell it from the pet.
+     */
+    private final Map<UUID, Integer> retired = new HashMap<>();
     private boolean brokenPetsPurged = false;
 
     @Nullable
     public PetData addPet(Entity entity, ServerPlayer player, ItemStack item, long tameTimestamp) {
         Init.LOGGER.info("adding new entity to be tracked: " + entity.getName());
         if (tracked.values().stream().noneMatch(pet -> Objects.equals(pet.entityUuid, entity.getUUID()))) {
+            ItemStack one = item.copyWithCount(1); // mods can make collars stack, and only one is used
             CompoundTag collar = new CompoundTag();
             //? if >=1.21 {
-            /*collar = CompatItemStack.save(item, collar, player.level());
+            /*collar = CompatItemStack.save(one, collar, player.level());
              *///?} else {
-            CompatItemStack.save(item, collar, player.level());
+            CompatItemStack.save(one, collar, player.level());
             //?}
             PetData pd = new PetData(entity, player, collar, tameTimestamp);
             tracked.put(pd.uuid, pd);
-            Net.CHANNEL.serverHandle(player).send(PetTracker.toEntries(player.level().getServer()));
+            // Collared again: its record's summon count takes over (copies keep their count when collared)
+            if (retired.remove(pd.uuid) != null) setDirty();
+            Net.CHANNEL.serverHandle(player).send(PetTracker.toEntries(player.level().getServer(), player.getUUID()));
             return pd;
         }
         return null;
     }
 
     public void removePet(MinecraftServer server, UUID uuid) {
-        var player = server.getPlayerList().getPlayer(tracked.get(uuid).ownerUuid);
         PetData petData = tracked.get(uuid);
-        if (petData != null) {
-            petData.onRemoved(server);
+        if (petData == null) {
+            return;
         }
+        var player = server.getPlayerList().getPlayer(petData.ownerUuid);
+        petData.onRemoved(server);
         tracked.remove(uuid);
+        retire(petData, petData.generation);
+        PetManagement.cancelTransfer(uuid);
+        setDirty();
         if (player == null) {
             Init.LOGGER.error("Could not find player to update pet list for removed pet: " + uuid);
             return;
         }
-        var petList = PetTracker.toEntries(server);
-        Net.CHANNEL.serverHandle(player).send(PetTracker.toEntries(player.level().getServer()));
+        Net.CHANNEL.serverHandle(player).send(PetTracker.toEntries(player.level().getServer(), player.getUUID()));
     }
 
     public Map<UUID, PetData> getTrackedMap() {
@@ -119,8 +131,24 @@ public class PetTracker extends SavedData {
      */
     public void untrack(MinecraftServer server, PetData pd) {
         tracked.remove(pd.uuid);
+        retire(pd, pd.generation);
+        PetManagement.cancelTransfer(pd.uuid);
         OcarinaRegistry.get(server).unregisterAllForPet(pd.uuid, server);
         setDirty();
+    }
+
+    /**
+     * Copies of an untracked pet with a summon count below {@code generation} are removed when they load. The pet's
+     * current copy has the pet's count, so it stays; pass one more than that to remove it too.
+     */
+    public void retire(PetData pd, int generation) {
+        retired.merge(pd.uuid, generation, Math::max);
+        setDirty();
+    }
+
+    /** The lowest summon count a copy of this untracked pet may have, or -1 if all may stay */
+    public int retiredGeneration(UUID petUuid) {
+        return retired.getOrDefault(petUuid, -1);
     }
 
     public PetData get(UUID uuid) {
@@ -161,16 +189,17 @@ public class PetTracker extends SavedData {
 
         out.writeUtf(pet.position.toShortString());
         out.writeLong(pet.homePosition != null ? pet.homePosition.asLong() : 0L);
-        out.writeUtf(pet.homeDimension != null ? pet.homeDimension.location().toString() : "");
+        out.writeUtf(pet.homeDimension != null ? CompatResourceLocation.ofKey(pet.homeDimension).toString() : "");
     }
 
     /**
-     * Serializes pet list for player
+     * The player's own pets, for their client. Never anyone else's: a modified client could show where they are.
      */
-    public static PetListPacket toEntries(MinecraftServer server) {
-        List<PetData> pets = new ArrayList<>(PetTracker.get(server).tracked.values());
-        pets.sort((a, b) -> Long.compare(a.tameTimestamp, b.tameTimestamp));
-        return new PetListPacket(pets.stream().map(PetData::toEntry).toList());
+    public static PetListPacket toEntries(MinecraftServer server, UUID ownerUuid) {
+        return new PetListPacket(PetTracker.get(server).tracked.values().stream()
+                .filter(pet -> pet.ownerUuid.equals(ownerUuid))
+                .sorted(Comparator.comparingLong(pet -> pet.tameTimestamp))
+                .map(PetData::toEntry).toList());
     }
 
     @Override
@@ -192,6 +221,15 @@ public class PetTracker extends SavedData {
             recreatedList.add(tag);
         }
         nbt.put("recreatedPets", recreatedList);
+
+        ListTag retiredList = new ListTag();
+        retired.forEach((uuid, generation) -> {
+            CompoundTag tag = new CompoundTag();
+            CompatNbt.putUUID(tag, "uuid", uuid);
+            tag.putInt("Generation", generation);
+            retiredList.add(tag);
+        });
+        nbt.put("retiredPets", retiredList);
     }
 
     public static PetTracker fromNBT(CompoundTag nbt) {
@@ -213,6 +251,14 @@ public class PetTracker extends SavedData {
             UUID recreatedUuid = CompatNbt.getUUID(tag, "uuid");
             if (recreatedUuid != null) {
                 tracker.recreated.add(recreatedUuid);
+            }
+        }
+
+        for (Tag e : CompatNbt.getCompoundList(nbt, "retiredPets")) {
+            CompoundTag tag = (CompoundTag) e;
+            UUID petUuid = CompatNbt.getUUID(tag, "uuid");
+            if (petUuid != null) {
+                tracker.retired.put(petUuid, CompatNbt.getInt(tag, "Generation"));
             }
         }
 

@@ -1,0 +1,61 @@
+# Commands, config and data packs
+
+## Commands
+
+| Command | Who can use it | What it does |
+|---|---|---|
+| `/listpets` | Everyone | Lists your pets and their positions |
+| `/listpets <player>` | Operators | Lists an online player's pets and their positions |
+| `/friendsforlife pets [owner]` | Operators | Lists all collared pets, or one owner's, with links to the commands below |
+| `/friendsforlife untrack <pet>` | Operators | Takes the pet off the roster. The mob stays, still tamed |
+| `/friendsforlife release <pet>` | Operators | Makes the pet wild. It has to be loaded |
+| `/friendsforlife remove <pet>` | Operators | Deletes the pet and its mob, even in an unloaded chunk |
+
+Operators need permission level 2. `<pet>` is the pet's ID, so the easiest way is to run `/friendsforlife pets` and click a link. The link fills in the command for you to check before you run it.
+
+> [!CAUTION]
+> `remove` can't be undone. None of these commands give the collar back.
+
+The `/friendsforlife transfer` command is used by the Accept and Decline links in chat.
+
+## Config
+
+There is one setting, `petRespawnTimer`: how many seconds a downed pet takes to recover. The default is 60. On a server, change it in the server's config file, then restart.
+
+**Fabric:** `config/friendsforlife-config.json5`
+
+```json5
+{
+	"petRespawnTimer": 60
+}
+```
+
+**NeoForge:** `config/friendsforlife-common.toml`
+
+```toml
+[general]
+	petRespawnTimer = 60
+```
+
+## Data packs
+
+Two entity type tags control how mobs work with the mod:
+
+| Tag | Effect |
+|---|---|
+| `friendsforlife:uncollarable` | A collar can't be put on these mobs |
+| `friendsforlife:pet_always_passive` | These pets can only be Companions |
+
+For example, this stops players from collaring cats:
+
+```json
+{
+  "replace": false,
+  "values": ["minecraft:cat"]
+}
+```
+
+Save it in your data pack at the path for your Minecraft version:
+
+- **1.20.1:** `data/friendsforlife/tags/entity_types/uncollarable.json`
+- **1.21.1 and newer:** `data/friendsforlife/tags/entity_type/uncollarable.json`

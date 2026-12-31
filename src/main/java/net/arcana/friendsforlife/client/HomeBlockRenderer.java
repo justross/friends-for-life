@@ -16,6 +16,11 @@ import net.arcana.friendsforlife.util.CompatResourceLocation;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
+//? if >=26.1 {
+/*import net.minecraft.client.renderer.ShapeRenderer;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.util.ARGB;
+*///?} else
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
@@ -56,7 +61,7 @@ public class HomeBlockRenderer {
                 }
                 var dim = new CompatResourceLocation(dimString).unwrap();
 
-                if (!client.level.dimension().location().equals(dim))
+                if (!CompatResourceLocation.ofKey(client.level.dimension()).equals(dim))
                     return;
 
                 @SuppressWarnings("DataFlowIssue") long posLong = item.get(Components.HOME_POS);
@@ -67,7 +72,7 @@ public class HomeBlockRenderer {
                         ? new CompatResourceLocation(tag.getString("HomeDim")).unwrap()
                         : null;
 
-                if (!client.level.dimension().location().equals(dim))
+                if (!CompatResourceLocation.ofKey(client.level.dimension()).equals(dim))
                     return;
 
                 homeBlock = (tag.contains("HomePos"))
@@ -93,13 +98,20 @@ public class HomeBlockRenderer {
  
             //?}
 
+            //? if >=26.1 {
+            /*var cameraPos = camera.position();
+            *///?} else
+            var cameraPos = camera.getPosition();
             matrices.translate(
-                    homeBlock.getX() - camera.getPosition().x,
-                    homeBlock.getY() - camera.getPosition().y,
-                    homeBlock.getZ() - camera.getPosition().z);
+                    homeBlock.getX() - cameraPos.x,
+                    homeBlock.getY() - cameraPos.y,
+                    homeBlock.getZ() - cameraPos.z);
 
             VertexConsumer buffer = client.renderBuffers()
                     .bufferSource()
+                    //? if >=26.1 {
+                    /*.getBuffer(RenderTypes.lines());
+                    *///?} else
                     .getBuffer(RenderType.lines());
 
             // Rainbow color pulse
@@ -110,7 +122,11 @@ public class HomeBlockRenderer {
 
             VoxelShape shape = Shapes.block();
 
-            //? if >=1.21.10 {
+            //? if >=26.1 {
+            /*// Lines carry a width per vertex from 26.1; draw like vanilla's block outline, scaled for the window
+            ShapeRenderer.renderShape(matrices, buffer, shape, 0, 0, 0, ARGB.colorFromFloat(1.0f, r, g, b),
+                    client.getWindow().getAppropriateLineWidth());
+            *///?} else if >=1.21.10 {
             /*PoseStack.Pose pose = matrices.last();
             Matrix4f matrix = pose.pose();
 

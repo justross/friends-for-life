@@ -1,0 +1,54 @@
+Copyright (c) 2025 Justin Ross
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of the source code of this software and associated documentation files (the
+"Software") to deal in the Software without restriction, including without
+limitation the rights to use, copy, modify, merge, publish, and create
+derivative works of the source code, subject to the following conditions:
+
+1. Contributions:
+   Contributions to this project are allowed. By submitting a pull request,
+   you agree to license your contribution under this same license.
+
+2. Binary Distribution Restriction:
+   Except as allowed in sections 3 and 4, permission is NOT granted to
+   distribute compiled versions of this Software or any compiled derivative
+   works (including mod JAR files), whether modified or unmodified, without
+   the express written permission of the copyright holder.
+
+   This restriction includes but is not limited to distribution through
+   third-party hosting sites, mirrors, custom launchers, public GitHub
+   Releases, Discord attachments, or any platform other than the official
+   download pages. The official download pages are the mod's own pages on
+   CurseForge and Modrinth, published by the copyright holder.
+
+3. Modpacks:
+   Modpacks, public or private, may include the unmodified compiled binary as
+   long as the pack or its launcher downloads it from the official download
+   pages. No further permission is needed.
+
+   Public modpacks may NOT package, bundle, or embed a copy of the compiled
+   binary in the pack's own files, installer, or launcher.
+
+4. Private Use:
+   You may build modified or unmodified compiled versions for your own use or
+   for a private server or private modpack, store them in private repositories
+   or private storage (including private GitHub Actions artifacts and
+   releases), and share them privately with the members of that server or
+   group, for use there. They may not be made publicly available.
+
+5. Commercial Rights:
+   All commercial rights related to compiled versions of this Software are
+   reserved solely by the copyright holder.
+
+6. Preservation of Notice:
+   This copyright notice and this permission notice shall be included in all
+   copies or substantial modified portions of the source code.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF, OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.

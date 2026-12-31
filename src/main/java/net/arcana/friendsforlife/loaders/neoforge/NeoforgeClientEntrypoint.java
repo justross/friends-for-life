@@ -21,6 +21,7 @@ import org.lwjgl.glfw.GLFW;
 @EventBusSubscriber(value = Dist.CLIENT, modid = Init.MOD_ID)
 public class NeoforgeClientEntrypoint {
     private static KeyMapping openBookKey;
+    private static KeyMapping collarPetKey;
 
     @SubscribeEvent
     public static void onRegisterKeys(RegisterKeyMappingsEvent event) {
@@ -30,6 +31,11 @@ public class NeoforgeClientEntrypoint {
                 InputConstants.Type.KEYSYM,
                 GLFW.GLFW_KEY_P,
                 Keybinds.CATEGORY);
+        collarPetKey = new KeyMapping(
+                "key.friendsforlife.collar_pet",
+                InputConstants.Type.KEYSYM,
+                GLFW.GLFW_KEY_UNKNOWN,
+                Keybinds.CATEGORY);
         event.registerCategory(Keybinds.CATEGORY);
         ^///?} else {
         openBookKey = new KeyMapping(
@@ -37,8 +43,14 @@ public class NeoforgeClientEntrypoint {
                 InputConstants.Type.KEYSYM,
                 GLFW.GLFW_KEY_P,
                 "category.friendsforlife.keys");
+        collarPetKey = new KeyMapping(
+                "key.friendsforlife.collar_pet",
+                InputConstants.Type.KEYSYM,
+                GLFW.GLFW_KEY_UNKNOWN,
+                "category.friendsforlife.keys");
         //?}
         event.register(openBookKey);
+        event.register(collarPetKey);
     }
 
     @SubscribeEvent
@@ -49,6 +61,7 @@ public class NeoforgeClientEntrypoint {
                 mc.setScreen(new RosterScreen());
             }
         }
+        if (collarPetKey != null) CollarPetKey.tick(collarPetKey);
     }
 
     static {

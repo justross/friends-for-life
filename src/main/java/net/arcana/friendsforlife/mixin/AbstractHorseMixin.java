@@ -8,7 +8,11 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.Container;
+//? if >=26.1 {
+/*import net.minecraft.world.entity.animal.equine.AbstractHorse;
+*///?} else {
 import net.minecraft.world.entity.animal.horse.AbstractHorse;
+//?}
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;

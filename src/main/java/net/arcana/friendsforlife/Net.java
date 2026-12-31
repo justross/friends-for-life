@@ -1,6 +1,7 @@
 package net.arcana.friendsforlife;
 
 import io.wispforest.owo.network.OwoNetChannel;
+import net.arcana.friendsforlife.pets.PetKinds;
 import net.arcana.friendsforlife.homeblock.HomeBlock;
 import net.arcana.friendsforlife.homeblock.HomeBlock.HomeEntry;
 import net.arcana.friendsforlife.packets.*;
@@ -8,16 +9,20 @@ import net.arcana.friendsforlife.petdatabase.OcarinaRegistry;
 import net.arcana.friendsforlife.petdatabase.PetData;
 import net.arcana.friendsforlife.petdatabase.PetTracker;
 import net.arcana.friendsforlife.util.CompatResourceLocation;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.level.Level;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.jetbrains.annotations.Nullable;
+
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -40,14 +45,15 @@ public class Net {
             if (hbh != null) {
                 // Send it back to the client
                 Net.CHANNEL.serverHandle(player).send(
-                        new HomeUpdatePacket(hbh.pos(), hbh.dim().location()));
+                        new HomeUpdatePacket(hbh.pos(), CompatResourceLocation.ofKey(hbh.dim())));
             }
         });
 
-        // Send client pet list
+        // Send client pet list (and who's online, so a roster that was just opened has both)
         Net.CHANNEL.registerServerbound(PetListRequestPacket.class, (message, access) -> {
             ServerPlayer player = access.player();
-            Net.CHANNEL.serverHandle(player).send(PetTracker.toEntries(player.level().getServer()));
+            Net.CHANNEL.serverHandle(player).send(PetTracker.toEntries(player.level().getServer(), player.getUUID()));
+            Net.CHANNEL.serverHandle(player).send(onlinePlayers(player.level().getServer(), null, null));
         });
 
         // Send client ocarina registry
@@ -80,9 +86,14 @@ public class Net {
                     synchronized (lock) {
 
                         PetTracker tracker = PetTracker.get(server);
-                        PetData petData = tracker.getTrackedMap().get(petUuid);
+                        PetData petData = ownedPet(handler.player(), petUuid);
                         LivingEntity entity = null;
                         ResourceKey<Level> targetWorldKey = ResourceKey.create(Registries.DIMENSION, dim);
+
+                        if (petData != null && petData.refuseSummon(server, targetWorldKey, new BlockPos(x, y, z))) {
+                            teleportLocks.remove(petUuid);
+                            return;
+                        }
 
                         if (petData != null) {
                             entity = petData.recreateEntity(server, targetWorldKey, x, y, z);
@@ -92,18 +103,14 @@ public class Net {
                                 return;
                             }
 
-                            // Only tameable pets (i.e. not mountable animals) should implement custom wandering behavior
-                            if (entity instanceof TamableAnimal tame) {
-                                if (shouldWander) {
-                                    TameableWanderHelper.makeTameableWander(tame);
-                                } else {
-                                    tame.setOrderedToSit(false);
-                                    TameableWanderHelper.stopWandering(entity);
-                                }
+                            if (shouldWander) {
+                                PetKinds.onSentHome(entity);
+                            } else {
+                                PetKinds.onSummoned(entity);
                             }
 
                         } else {
-                            Init.LOGGER.error("No pet data found for UUID: " + petUuid);
+                            Init.LOGGER.warn("{} asked to summon pet {}, which isn't theirs or isn't tracked", handler.player().getName().getString(), petUuid);
                         }
 
                         teleportLocks.remove(petUuid);
@@ -116,7 +123,7 @@ public class Net {
 
         // Update PetData mode
         Net.CHANNEL.registerServerbound(SetPetModePacket.class, (packet, handler) -> {
-            PetData pd = PetTracker.get(Objects.requireNonNull(handler.player().level().getServer())).get(packet.uuid());
+            PetData pd = ownedPet(handler.player(), packet.uuid());
             if (pd != null) {
                 var mode = PetData.FollowMode.fromId(packet.mode());
                 mode = pd.trySetMode(mode, handler.player().level().getServer());
@@ -126,7 +133,7 @@ public class Net {
 
         // Set individual pet home block
         Net.CHANNEL.registerServerbound(HomeSetRequestPacket.class, (packet, handler) -> {
-            PetData pd = PetTracker.get(Objects.requireNonNull(handler.player().level().getServer())).get(packet.uuid());
+            PetData pd = ownedPet(handler.player(), packet.uuid());
             if (pd != null) {
                 pd.homePosition = packet.homeSetRequestPos();
                 pd.homeDimension = ResourceKey.create(Registries.DIMENSION, packet.dimId());
@@ -147,6 +154,16 @@ public class Net {
             }
         });
 
+        // Roster Manage page
+        Net.CHANNEL.registerServerbound(ReleasePetRequestPacket.class, (packet, handler) ->
+                handler.runtime().execute(() -> PetManagement.release(handler.player(), packet.pet())));
+        Net.CHANNEL.registerServerbound(TransferPetRequestPacket.class, (packet, handler) ->
+                handler.runtime().execute(() -> PetManagement.requestTransfer(handler.player(), packet.pet(), packet.recipient())));
+
+        // Collar Pet key: put a collar on the pet the player is looking at, or take it off
+        Net.CHANNEL.registerServerbound(CollarPetRequestPacket.class, (packet, handler) ->
+                handler.runtime().execute(() -> EventHandler.collarPetByKey(handler.player(), packet.entityId())));
+
         Net.CHANNEL.registerClientboundDeferred(PetListPacket.class);
         Net.CHANNEL.registerClientboundDeferred(PetDataUpdatePacket.class);
         Net.CHANNEL.registerClientboundDeferred(PetTrackerUpdatePacket.class);
@@ -156,5 +173,37 @@ public class Net {
         Net.CHANNEL.registerClientboundDeferred(OcarinaListPacket.class);
         Net.CHANNEL.registerClientboundDeferred(OcarinaUpdatePacket.class);
         Net.CHANNEL.registerClientboundDeferred(PetMissingMessagePacket.class);
+        Net.CHANNEL.registerClientboundDeferred(OnlinePlayersPacket.class);
+    }
+
+    /**
+     * Tells every player who's online, from the loaders' join and leave events. Depending on the loader, a joining
+     * player may not be in the server's list yet and a leaving one still is, so they're passed in.
+     */
+    public static void sendOnlinePlayers(MinecraftServer server, @Nullable ServerPlayer joining, @Nullable ServerPlayer leaving) {
+        OnlinePlayersPacket packet = onlinePlayers(server, joining, leaving);
+        List<ServerPlayer> recipients = new ArrayList<>(server.getPlayerList().getPlayers());
+        if (joining != null && !recipients.contains(joining)) recipients.add(joining);
+        for (ServerPlayer player : recipients) {
+            if (player != leaving) Net.CHANNEL.serverHandle(player).send(packet);
+        }
+    }
+
+    private static OnlinePlayersPacket onlinePlayers(MinecraftServer server, @Nullable ServerPlayer joining, @Nullable ServerPlayer leaving) {
+        List<ServerPlayer> online = new ArrayList<>(server.getPlayerList().getPlayers());
+        if (joining != null && !online.contains(joining)) online.add(joining);
+        online.remove(leaving);
+        return new OnlinePlayersPacket(online.stream().map(ServerPlayer::getUUID).toList(),
+                online.stream().map(ServerPlayer::getScoreboardName).toList());
+    }
+
+    /**
+     * The pet, if the player owns it. Packets name pets by UUID, so a modified client could otherwise
+     * summon or change another player's pet.
+     */
+    @Nullable
+    public static PetData ownedPet(ServerPlayer player, UUID petUuid) {
+        PetData pd = PetTracker.get(Objects.requireNonNull(player.level().getServer())).get(petUuid);
+        return pd != null && pd.ownerUuid.equals(player.getUUID()) ? pd : null;
     }
 }

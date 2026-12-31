@@ -1,5 +1,7 @@
 package net.arcana.friendsforlife.mixin;
 
+import net.arcana.friendsforlife.TameableWanderHelper;
+
 import net.arcana.friendsforlife.accessors.TameableEntityDecorator;
 import net.arcana.friendsforlife.petdatabase.PetData;
 import net.arcana.friendsforlife.petdatabase.PetTracker;
@@ -117,11 +119,14 @@ public abstract class TamableAnimalMixin implements TameableEntityDecorator {
         }
     }
 
-    // Remove wandering behavior when setSetting is called.
-    // Method is called anytime the pet should not sit, not just when players set their pet to sit
+    // Telling a pet that was sent home to sit ends its wandering: standing it up afterwards has it follow its owner
+    // again. Only sitting: the game (and other mods) also stand pets up by themselves, e.g. a wolf when it's hurt,
+    // and that used to end the wandering, so a pet sent home went back to its owner.
     @Inject(method = "setOrderedToSit", at = @At("HEAD"))
     private void onSetSitting(boolean sitting, CallbackInfo ci) {
-        this.friendsforlife_forceWander = false;
+        if (sitting) {
+            this.friendsforlife_forceWander = false;
+        }
     }
 
     //? if >=1.21.10 {
@@ -161,6 +166,7 @@ public abstract class TamableAnimalMixin implements TameableEntityDecorator {
         this.friendsforlife_generation = input.getIntOr(PetData.GENERATION_KEY, 0);
         input.getInt(FOLLOW_MODE).ifPresent(id -> this.friendsforlife_setMode(PetData.FollowMode.fromId(id)));
         this.friendsforlife_setDowned(input.getBooleanOr(IS_DOWNED, false));
+        TameableWanderHelper.restoreWandering((TamableAnimal) (Object) this);
     }
     *///?} else {
    
@@ -183,6 +189,7 @@ public abstract class TamableAnimalMixin implements TameableEntityDecorator {
             boolean isDowned = nbt.getBoolean(IS_DOWNED);
             this.friendsforlife_setDowned(isDowned);
         }
+        TameableWanderHelper.restoreWandering((TamableAnimal) (Object) this);
     }
     
     //?}

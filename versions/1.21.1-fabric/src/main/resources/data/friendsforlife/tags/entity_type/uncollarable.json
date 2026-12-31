@@ -1,0 +1,53 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "ars_nouveau:animated_block",
+      "required": false
+    },
+    {
+      "id": "ars_nouveau:animated_head",
+      "required": false
+    },
+    {
+      "id": "ars_nouveau:summon_wolf",
+      "required": false
+    },
+    {
+      "id": "ars_nouveau:summon_horse",
+      "required": false
+    },
+    {
+      "id": "ars_nouveau:summon_skeleton",
+      "required": false
+    },
+    {
+      "id": "ars_nouveau:ally_vex",
+      "required": false
+    },
+    {
+      "id": "ars_nouveau:familiar_amethyst_golem",
+      "required": false
+    },
+    {
+      "id": "ars_nouveau:familiar_bookwyrm",
+      "required": false
+    },
+    {
+      "id": "ars_nouveau:familiar_drygmy",
+      "required": false
+    },
+    {
+      "id": "ars_nouveau:familiar_starbuncle",
+      "required": false
+    },
+    {
+      "id": "ars_nouveau:familiar_whirlisprig",
+      "required": false
+    },
+    {
+      "id": "ars_nouveau:familiar_wixie",
+      "required": false
+    }
+  ]
+}

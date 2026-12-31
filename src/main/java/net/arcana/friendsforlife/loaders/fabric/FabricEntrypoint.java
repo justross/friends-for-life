@@ -1,6 +1,9 @@
 //? if fabric {
 package net.arcana.friendsforlife.loaders.fabric;
 
+import net.arcana.friendsforlife.pets.HappyGhastKind;
+import net.arcana.friendsforlife.util.CompatResourceLocation;
+import net.fabricmc.fabric.api.event.Event;
 import net.arcana.friendsforlife.SelfTestHook;
 
 import net.arcana.friendsforlife.*;
@@ -18,6 +21,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.InteractionResult;
@@ -64,6 +68,13 @@ public class FabricEntrypoint implements ModInitializer {
 
         CompatConfig.setBacking(new FabricConfigBacking());
 
+        // In a phase of its own before the default one, so another mod's listener can't handle the click first
+        var beforeOthers = new CompatResourceLocation(MOD_ID, "before_others").unwrap();
+        UseEntityCallback.EVENT.addPhaseOrdering(beforeOthers, Event.DEFAULT_PHASE);
+        UseEntityCallback.EVENT.register(beforeOthers, (playerEntity, world, hand, entity, entityHitResult) -> {
+            HappyGhastKind.watchClick(playerEntity, entity, playerEntity.getItemInHand(hand));
+            return InteractionResult.PASS;
+        });
         UseEntityCallback.EVENT.register(((playerEntity, world, hand, entity, entityHitResult) -> {
             if (entityHitResult != null) {
                 return InteractionResult.PASS;
@@ -89,6 +100,10 @@ public class FabricEntrypoint implements ModInitializer {
         });
 
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> Commands.register(dispatcher));
+
+        // Who's online, for the roster's Manage page
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> Net.sendOnlinePlayers(server, handler.getPlayer(), null));
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> Net.sendOnlinePlayers(server, null, handler.getPlayer()));
     }
 }
 //?}

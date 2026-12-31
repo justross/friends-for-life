@@ -1,6 +1,7 @@
 {
   "replace": false,
   "values": [
-    "minecraft:parrot"
+    "minecraft:parrot",
+    "minecraft:happy_ghast"
   ]
 }

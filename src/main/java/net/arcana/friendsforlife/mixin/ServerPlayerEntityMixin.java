@@ -1,5 +1,6 @@
 package net.arcana.friendsforlife.mixin;
 
+import net.arcana.friendsforlife.util.CompatResourceLocation;
 import net.arcana.friendsforlife.Net;
 import net.arcana.friendsforlife.accessors.ShoulderAccessor;
 import net.arcana.friendsforlife.homeblock.HomeBlock;
@@ -51,7 +52,7 @@ public abstract class ServerPlayerEntityMixin implements ShoulderAccessor {
 
         if (!home.hasHome(uuid) && respawnConfig.respawnData().pos() != null) {
 
-            ResourceLocation dimId = self.level().dimension().location();
+            ResourceLocation dimId = CompatResourceLocation.ofKey(self.level().dimension());
 
             Net.CHANNEL.serverHandle(self)
                     .send(new HomeUpdatePacket(respawnConfig.respawnData().pos(), dimId));
@@ -74,7 +75,7 @@ public abstract class ServerPlayerEntityMixin {
 
         if (!home.hasHome(uuid) && pos != null) {
 
-            ResourceLocation dimId = self.level().dimension().location();
+            ResourceLocation dimId = CompatResourceLocation.ofKey(self.level().dimension());
 
             Net.CHANNEL.serverHandle(self)
                     .send(new HomeUpdatePacket(pos, dimId));

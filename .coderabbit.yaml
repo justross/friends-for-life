@@ -1,0 +1,64 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+tone_instructions: "Be brief and use plain language. Describe problems by what a player would see. Skip praise and style nitpicks."
+reviews:
+  profile: "quiet"
+  # Put the summary in the bot's comment and leave the author's description alone.
+  high_level_summary: true
+  high_level_summary_in_walkthrough: true
+  high_level_summary_instructions: |
+    At most 80 words, as three bullets:
+    - Problem: what goes wrong for a player.
+    - Proof: the test or clip that shows the fix works, or "None given".
+    - Check: the one thing the maintainer should look at most closely.
+  collapse_walkthrough: false
+  changed_files_summary: false
+  sequence_diagrams: false
+  suggested_reviewers: false
+  in_progress_fortune: false
+  auto_apply_labels: true
+  labeling_instructions:
+    - label: "bug"
+      instructions: "Fixes something that doesn't work as the wiki or changelog says."
+    - label: "enhancement"
+      instructions: "Adds or changes a feature, or adds support for a mob, mod or Minecraft version."
+    - label: "documentation"
+      instructions: "Only changes documentation."
+  slop_detection:
+    enabled: true
+  auto_review:
+    enabled: true
+    # Work happens on version branches such as 1.4.1, not only on main.
+    base_branches: [".*"]
+  finishing_touches:
+    unit_tests:
+      enabled: false
+  pre_merge_checks:
+    title:
+      mode: "warning"
+      requirements: "Say what changes for a player in plain words, without class names or terms like NPE."
+    custom_checks:
+      - name: "Short, proven, one thing"
+        mode: "warning"
+        instructions: |
+          Check the pull request against CONTRIBUTING.md. Fail if any of these is true:
+          - The description is over 100 words, not counting HTML comments and the template's own text.
+          - It doesn't first say what a player sees going wrong, in plain language.
+          - It fixes a bug but neither adds a check in src/selftest nor links a before/after clip or screenshots.
+          - It contains more than one unrelated change.
+          Name each failed rule in one short sentence.
+issue_enrichment:
+  auto_enrich:
+    enabled: true
+  planning:
+    enabled: false
+  labeling:
+    auto_apply_labels: true
+    labeling_instructions:
+      - label: "bug"
+        instructions: "Something crashes or doesn't work as the wiki or changelog says."
+      - label: "enhancement"
+        instructions: "Asks for a new feature, or support for a mob, mod or Minecraft version."
+      - label: "question"
+        instructions: "Asks for help or information, or a bug report without enough detail to act on."
+      - label: "duplicate"
+        instructions: "Clearly describes the same problem or request as an earlier issue."
